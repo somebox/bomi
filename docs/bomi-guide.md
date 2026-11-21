@@ -126,6 +126,14 @@ The `analyze` command sends the datasheet PDF to OpenRouter and returns structur
 
 The `datasheet` command writes files to disk: a PDF and (with `--summary`) a `.md` alongside it. The markdown summary is useful as context for subsequent agent queries.
 
+For LCSC parts, bomi tries these addresses in order until one returns a PDF, with plain HTTP and no browser:
+
+1. The datasheet URL cached from JLC (`dataManualUrl`, a `www.lcsc.com/datasheet/...C<code>.pdf` page).
+2. `https://wmsc.lcsc.com/wmsc/upload/file/pdf/v2/<code>.pdf`. For many parts this now returns a short script that redirects to the next address.
+3. `https://datasheet.lcsc.com/datasheet/pdf/<hash>.pdf?productCode=<code>`, sent with a browser User-Agent and a `www.lcsc.com` Referer. The hash is read from the pages above, or else from the viewer page `https://www.lcsc.com/datasheet/<code>.pdf`.
+
+If none of them gives a PDF, the command prints the datasheet URL to download by hand.
+
 ## Output Notes
 
 Most commands support `--format table|json|csv|markdown`. JSON uses this envelope:

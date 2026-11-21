@@ -36,9 +36,15 @@ PRICING_CACHE_TTL_HOURS = 24
 # Max PDF size (bytes) before splitting. ~1.5MB is safe for most models.
 MAX_PDF_CHUNK_BYTES = 1_500_000
 
-# LCSC datasheet wrapper URL pattern
+# LCSC datasheet addresses. JLC's API gives a wrapper URL on www.lcsc.com
+# (dataManualUrl, e.g. .../datasheet/lcsc_datasheet_..._C970725.pdf) that
+# serves HTML. The PDF itself lives at a hashed datasheet.lcsc.com address,
+# which the viewer page and the wmsc redirect stub both embed.
 _LCSC_DATASHEET_RE = re.compile(r"lcsc\.com/datasheet/.*?(C\d+)\.pdf")
 _DIRECT_PDF_TEMPLATE = "https://wmsc.lcsc.com/wmsc/upload/file/pdf/v2/{code}.pdf"
+_VIEWER_PAGE_TEMPLATE = "https://www.lcsc.com/datasheet/{code}.pdf"
+_HASHED_PDF_RE = re.compile(r"https://datasheet\.lcsc\.com/datasheet/pdf/[0-9a-f]{32}\.pdf")
+_LCSC_REFERER = "https://www.lcsc.com/"
 
 _USER_AGENT = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
@@ -53,9 +59,9 @@ _USER_AGENT = (
 def resolve_datasheet_url(url: str) -> str:
     """Resolve an LCSC datasheet wrapper URL to a direct PDF link.
 
-    LCSC API returns wrapper URLs that serve HTML, not PDFs. The actual
-    PDF is at wmsc.lcsc.com. Some of these work for direct download,
-    others are JS-gated.
+    LCSC API returns wrapper URLs that serve HTML, not PDFs. The older
+    direct address is at wmsc.lcsc.com; for many parts it now returns a
+    small JS redirect stub instead of the PDF (see download_pdf).
     """
     m = _LCSC_DATASHEET_RE.search(url)
     if m:
@@ -63,30 +69,79 @@ def resolve_datasheet_url(url: str) -> str:
     return url
 
 
+def find_hashed_datasheet_url(html: str) -> str | None:
+    """Return the datasheet.lcsc.com/datasheet/pdf/<hash>.pdf address in an
+    LCSC page, without its query string, or None if the page has none."""
+    m = _HASHED_PDF_RE.search(html)
+    return m.group(0) if m else None
+
+
+def _get(url: str, referer: str | None = None) -> bytes | None:
+    """GET a URL with a browser User-Agent; return the body, or None on
+    an HTTP error or a failed request."""
+    headers = {"User-Agent": _USER_AGENT}
+    if referer:
+        headers["Referer"] = referer
+    try:
+        resp = requests.get(url, timeout=60, allow_redirects=True, headers=headers)
+    except requests.RequestException:
+        return None
+    return resp.content if resp.ok else None
+
+
+def _is_pdf(content: bytes | None) -> bool:
+    return content is not None and content[:5] == b"%PDF-"
+
+
 def download_pdf(url: str) -> bytes | None:
     """Download a PDF from a datasheet URL.
 
-    Tries the original URL first (works for manufacturer-hosted PDFs and
-    some LCSC URLs), then the resolved wmsc.lcsc.com URL as fallback.
+    Tries, in order:
+      1. the original URL (manufacturer-hosted PDFs, some LCSC URLs);
+      2. for LCSC URLs, https://wmsc.lcsc.com/wmsc/upload/file/pdf/v2/<code>.pdf;
+      3. for LCSC URLs, the hashed https://datasheet.lcsc.com/datasheet/pdf/<hash>.pdf
+         address, sent with ?productCode=<code> and a www.lcsc.com Referer.
+         The hash is read from the pages already fetched (the wmsc stub
+         usually redirects to it), else from the viewer page
+         https://www.lcsc.com/datasheet/<code>.pdf.
 
     Returns PDF bytes, or None if download fails.
     """
+    m = _LCSC_DATASHEET_RE.search(url)
+    code = m.group(1) if m else None
+
     urls_to_try = [url]
     resolved = resolve_datasheet_url(url)
     if resolved != url:
         urls_to_try.append(resolved)
 
+    pages: list[bytes] = []
     for u in urls_to_try:
-        try:
-            resp = requests.get(
-                u, timeout=60, allow_redirects=True,
-                headers={"User-Agent": _USER_AGENT},
-            )
-            if resp.ok and resp.content[:5] == b"%PDF-":
-                return resp.content
-        except requests.RequestException:
-            continue
-    return None
+        content = _get(u)
+        if _is_pdf(content):
+            return content
+        if content:
+            pages.append(content)
+
+    if code is None:
+        return None
+
+    hashed = None
+    for page in pages:
+        hashed = find_hashed_datasheet_url(page.decode("utf-8", "replace"))
+        if hashed:
+            break
+    if hashed is None:
+        viewer = _VIEWER_PAGE_TEMPLATE.format(code=code)
+        if viewer not in urls_to_try:
+            page = _get(viewer)
+            if page:
+                hashed = find_hashed_datasheet_url(page.decode("utf-8", "replace"))
+    if hashed is None:
+        return None
+
+    content = _get(f"{hashed}?productCode={code}", referer=_LCSC_REFERER)
+    return content if _is_pdf(content) else None
 
 
 # ---------------------------------------------------------------------------
