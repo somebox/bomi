@@ -413,6 +413,16 @@ def datasheet(ctx, lcsc_codes, fetch_all, output, force, dl_pdf, dl_summary, pro
     Large PDFs (>1.5MB) are automatically split into chunks and analyzed
     in parts, then synthesized into a single summary.
 
+    The part must be in the local cache (bomi fetch); no project is needed.
+    For LCSC datasheet URLs the PDF is tried at these addresses, in order:
+
+    \b
+      1. the part's datasheet URL as cached from JLC
+      2. https://wmsc.lcsc.com/wmsc/upload/file/pdf/v2/<code>.pdf
+      3. https://datasheet.lcsc.com/datasheet/pdf/<hash>.pdf?productCode=<code>,
+         with the hash read from the pages above or from the viewer page
+         https://www.lcsc.com/datasheet/<code>.pdf
+
     Examples:
 
         bomi datasheet C9864 --pdf -o docs/datasheets/
