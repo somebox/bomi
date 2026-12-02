@@ -135,6 +135,8 @@ def download_pdf(url: str) -> bytes | None:
         viewer = _VIEWER_PAGE_TEMPLATE.format(code=code)
         if viewer not in urls_to_try:
             page = _get(viewer)
+            if _is_pdf(page):
+                return page
             if page:
                 hashed = find_hashed_datasheet_url(page.decode("utf-8", "replace"))
     if hashed is None:

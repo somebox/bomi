@@ -163,6 +163,19 @@ class TestDownloadPdfLcscHashedRoute:
         assert mock_get.call_count == 3
 
     @patch("bomi.analysis.requests.get")
+    def test_viewer_page_returning_pdf_is_accepted(self, mock_get):
+        """If the viewer address serves (or redirects to) the PDF, use it."""
+        mock_get.side_effect = [
+            _resp(NO_HASH_HTML.encode()),
+            _resp(b"", ok=False),
+            _resp(FAKE_PDF),
+        ]
+
+        assert download_pdf(self.WRAPPER_URL) == FAKE_PDF
+        assert mock_get.call_args_list[-1].args[0] == "https://www.lcsc.com/datasheet/C718155.pdf"
+        assert mock_get.call_count == 3
+
+    @patch("bomi.analysis.requests.get")
     def test_viewer_page_url_is_not_fetched_twice(self, mock_get):
         mock_get.side_effect = [
             _resp(VIEWER_PAGE_HTML.encode()),
