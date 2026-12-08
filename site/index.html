@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>bomi — CLI for agent-assisted circuit design</title>
-  <meta name="description" content="A CLI for searching JLCPCB/LCSC parts, managing a version-controlled BOM in your project folder, and running AI datasheet analysis. Built for agent-assisted workflows with any EDA tool.">
+  <meta name="description" content="A CLI for searching JLCPCB/LCSC parts, managing a version-controlled BOM in your project folder, importing LCSC selections from KiCad, and running AI datasheet analysis. Built for agent-assisted workflows with any EDA tool.">
   <link rel="stylesheet" href="assets/style.css">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github.min.css">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/asciinema-player@3.10.0/dist/bundle/asciinema-player.css">
@@ -46,13 +46,15 @@
       <h1>bomi:</h1>
       <h2>A CLI to manage your project components</h2>
       <p class="tagline">
-        Search, inspect, and compare components. Capture the specs, assign designators, and track costs.
+        Search, inspect, and compare components. Capture the specs, assign designators or import them
+        from a KiCad schematic, and track costs.
         Manage a version-controlled BOM with faster research, revisions,
         component swaps, and decisions. Human-friendly CLI and works well with AI agents.
       </p>
       <div class="agent-badges">
         <span class="tag">JLCPCB</span>
         <span class="tag">LCSC</span>
+        <span class="tag">KiCad import</span>
         <span class="tag tag-blue">Claude Code</span>
         <span class="tag tag-blue">OpenCode</span>
         <span class="tag tag-blue">Cursor</span>
@@ -65,8 +67,8 @@
       <div class="install-box">
         <span class="prompt">$</span>
         <div class="install-box-lines">
-          <span>git clone https://github.com/somebox/bomi.git</span>
-          <span>cd bomi &amp;&amp; uv tool install -e .</span>
+          <span>uv tool install git+https://github.com/somebox/bomi.git@v__BUILD_VERSION__</span>
+          <span>bomi --version</span>
         </div>
       </div>
       <p class="fine-print mt-2">
@@ -118,11 +120,11 @@
       <div>
         <div class="player-label">example prompts</div>
         <div class="prompt-bubbles" aria-label="Example user prompts">
-          <p class="prompt-bubble">Find a 3.3V buck converter, basic parts only, SOT-23 or smaller</p>
+          <p class="prompt-bubble">Find a 3.3V LDO, basic parts only, SOT-23 or smaller</p>
           <p class="prompt-bubble">Compare C8287 and C25900 for a 10k pull-up on 3.3V GPIO</p>
           <p class="prompt-bubble">Download the PT4115 datasheet and summarize the sense resistor formula</p>
           <p class="prompt-bubble">Update the BOM: U1 = C347356, R1 = C8287 × 2, add notes</p>
-          <p class="prompt-bubble">Estimate BOM cost at 100 and 500 units, flag low-stock parts</p>
+          <p class="prompt-bubble">Refresh stock and prices, estimate the BOM cost, flag low-stock parts</p>
           <p class="prompt-bubble">Find an alternative for C347356 if it goes out of stock</p>
         </div>
       </div>
@@ -143,11 +145,21 @@
           Typical loop: research parts in the terminal, lock candidates into the YAML BOM, export markdown or CSV for reviews, refresh stock with <code>list --check</code> before you order. Commit, open a PR or push.
         </p>
         <p class="prose-small measure-readable">
+          KiCad import is built in: if your symbols carry LCSC numbers, <code>bomi import kicad</code> fills the BOM from the
+          schematic (through <code>kicad-cli</code>, or from a BOM CSV exported by KiCad). Re-run it after schematic changes and it updates only what changed.
+        </p>
+        <p class="prose-small measure-readable">
           The tool was inspired by
           <a href="https://github.com/aklofas/kicad-happy" target="_blank" rel="noopener">kicad-happy</a>
           (Claude Code skills centered on KiCad), but the scope here is smaller — <strong>components only</strong>:
           one focused CLI for JLCPCB/LCSC search, selections, and datasheet helpers, independent of which EDA or layout workflow you use.
           That makes it a straightforward fit for <strong>agent automation</strong>: agents run <code>bomi</code> while your CAD tools stay unchanged.
+        </p>
+        <p class="prose-small measure-readable">
+          For a whole KiCad workflow, from schematic to fab,
+          <a href="https://github.com/somebox/pcb-kit" target="_blank" rel="noopener">pcb-kit</a>
+          bundles agent skills and scripts and uses bomi for the BOM step: each board folder gets its own <code>.bomi/</code>,
+          kept in step with the schematic by <code>bomi import kicad</code>.
         </p>
       </div>
       <div>
@@ -233,25 +245,33 @@
   <section>
     <div class="section-label">What it does</div>
     <h2>From catalog search to committed BOM</h2>
-    <p class="measure-readable">Search the live catalog, inspect parts, track selections in git, manage costs and lifecycle — all from the terminal.</p>
+    <p class="measure-readable">Search the live catalog, inspect parts, import selections from KiCad, track them in git, manage costs and lifecycle — all from the terminal.</p>
     <div class="feature-rows">
       <div class="feature-row">
         <div class="feature-name">Part research<small>search, fetch, inspect, compare</small></div>
-        <div class="feature-desc">Live JLCPCB catalog search with attribute filtering by resistance, voltage, current, and more. Results are cached locally for offline access and fast re-querying.</div>
-        <pre class="cmd feature-code"><code class="language-bash">bomi search "buck 3.3V" --basic-only
-bomi fetch C347356
-bomi compare C347356 C145837</code></pre>
+        <div class="feature-desc">Live JLCPCB catalog search with attribute filtering by resistance, voltage, current, and more. Each part shows its JLC type (Basic, Preferred or Extended). Results are cached locally for offline access and fast re-querying.</div>
+        <pre class="cmd feature-code"><code class="language-bash">bomi search "LDO 3.3V" --basic-only
+bomi fetch C49023761 C145837
+bomi compare C49023761 C145837</code></pre>
       </div>
       <div class="feature-row">
-        <div class="feature-name">Version-controlled BOM<small>init, select, bom, status</small></div>
+        <div class="feature-name">Version-controlled BOM<small>init, select, list, status</small></div>
         <div class="feature-desc">Selections live in <code>.bomi/project.yaml</code> alongside your design files. Every part addition, swap, or relabel is a reviewable git diff.</div>
         <pre class="cmd feature-code"><code class="language-bash">bomi init --name "my-board"
 bomi select C347356 --ref U1
 git add .bomi &amp;&amp; git commit</code></pre>
       </div>
       <div class="feature-row">
+        <div class="feature-name">KiCad import<small>import kicad</small></div>
+        <div class="feature-desc">Reads LCSC numbers from KiCad symbol fields through <code>kicad-cli</code> (KiCad 7+), or from a BOM CSV exported by KiCad. Parts that share an LCSC number become one entry per reference range (<code>R211-R218</code>). Preview with <code>--dry-run</code>; <code>--replace</code> makes the BOM match KiCad exactly.</div>
+        <pre class="cmd feature-code"><code class="language-bash">bomi import kicad board.kicad_pro \
+  --dry-run
+bomi import kicad board.kicad_pro
+bomi status</code></pre>
+      </div>
+      <div class="feature-row">
         <div class="feature-name">Cost management<small>status, list --check</small></div>
-        <div class="feature-desc">Per-unit pricing at any quantity, BOM cost rollup, stock warnings, and live refresh from the catalog before ordering.</div>
+        <div class="feature-desc">BOM cost rollup at qty-1 prices, part counts by JLC type, stock warnings, and the age of the cached data, with a live refresh from the catalog before ordering. <code>bomi info</code> shows each part's price breaks by quantity.</div>
         <pre class="cmd feature-code"><code class="language-bash">bomi status
 bomi list --check
 bomi list --format csv</code></pre>
@@ -275,7 +295,7 @@ bomi datasheet C347356 \
         <h2>BOM review and cost estimate</h2>
         <p>
           <code>bomi list</code> shows the full BOM with stock and pricing.
-          <code>bomi status</code> gives cost rollup, quantity summary, and warnings.
+          <code>bomi status</code> gives the cost rollup, part counts by JLC type (Basic, Preferred, Extended), when the part data was fetched, and warnings.
         </p>
         <p>
           Run <code>list --check</code> before ordering to refresh from the live catalog.
@@ -298,12 +318,14 @@ bomi datasheet C347356 \
     <div class="two-col">
       <div>
         <h2>Install</h2>
+        <pre class="cmd"><code class="language-bash">uv tool install git+https://github.com/somebox/bomi.git@v__BUILD_VERSION__
+bomi --version</code></pre>
+        <p class="prose-small mt-4">To follow <code>master</code> or work on the code (run tests etc.), install from a clone:</p>
         <pre class="cmd"><code class="language-bash">git clone https://github.com/somebox/bomi
 cd bomi
-uv tool install -e .</code></pre>
-        <p class="prose-small mt-4">For development (run tests etc.):</p>
-        <pre class="cmd"><code class="language-bash">uv sync
-uv run pytest -v</code></pre>
+uv tool install -e .
+uv sync &amp;&amp; uv run pytest -v</code></pre>
+        <p class="fine-print mt-1">What changed in each version: <a href="https://github.com/somebox/bomi/blob/master/CHANGELOG.md" target="_blank" rel="noopener">CHANGELOG.md</a>.</p>
       </div>
       <div>
         <h2>Configure</h2>
@@ -311,11 +333,13 @@ uv run pytest -v</code></pre>
           Most commands work without any configuration. Add an OpenRouter key for datasheet analysis:
         </p>
         <pre class="data-block"><code class="language-yaml"># macOS: ~/Library/Application Support/bomi/config.yaml
-# Linux: ~/.local/share/bomi/config.yaml
+# Linux: $XDG_DATA_HOME/bomi/config.yaml
+#        (~/.local/share/bomi/config.yaml if XDG_DATA_HOME is unset)
 
-openrouter_api_key: sk-or-v1-...</code></pre>
+openrouter_api_key: sk-or-v1-...
+# low_stock_threshold: 5000   # warn about parts with less stock than this (default 1000)</code></pre>
         <p class="fine-print mt-2">
-          Or set <code>BOMI_OPENROUTER_API_KEY</code> in your environment.
+          Or set <code>BOMI_OPENROUTER_API_KEY</code> (and <code>BOMI_LOW_STOCK_THRESHOLD</code>) in your environment.
         </p>
       </div>
     </div>
@@ -329,7 +353,9 @@ openrouter_api_key: sk-or-v1-...</code></pre>
     <a href="vibe.html">Getting Started</a>
     <a href="guide.html">Agent Guide</a>
     <a href="examples.html">Examples</a>
+    <a href="presentation/">Demo deck</a>
     <a href="https://github.com/somebox/bomi" target="_blank">GitHub ↗</a>
+    <a href="https://github.com/somebox/pcb-kit" target="_blank" rel="noopener">pcb-kit ↗</a>
   </div>
   <div>bomi v__BUILD_VERSION__ &nbsp;·&nbsp; <a href="https://swiss.social/@somebox" target="_blank">Jeremy Seitz</a> &nbsp;·&nbsp; MIT license &nbsp;·&nbsp; built __BUILD_DATE__</div>
 </footer>

@@ -654,7 +654,7 @@
         const banner = document.createElement("div");
         banner.className = "runtime-warning";
         banner.innerHTML =
-          "This presentation is opened with <code>file://</code>. Some browsers block loading local <code>.cast</code> files in this mode. Serve this directory over HTTP, for example: <code>python -m http.server 8000</code>, then open <code>http://localhost:8000/demo/presentation/</code>.";
+          "This presentation is opened with <code>file://</code>. Some browsers block loading local <code>.cast</code> files in this mode. Serve the <code>site/</code> folder over HTTP, for example: <code>python -m http.server -d site</code> from the repo root, then open <code>http://localhost:8000/presentation/</code>.";
         document.body.appendChild(banner);
       }
 

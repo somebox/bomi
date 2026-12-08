@@ -17,7 +17,23 @@
     <li><a href="guide.html" class="active">Agent Guide</a></li>
     <li><a href="examples.html">Examples</a></li>
   </ul>
-  <a class="nav-github" href="https://github.com/somebox/bomi" target="_blank">GitHub ↗</a>
+  <div class="nav-actions">
+    <a class="nav-button nav-agent-guide" href="https://raw.githubusercontent.com/somebox/bomi/refs/heads/master/docs/bomi-guide.md" target="_blank" rel="noopener">
+      <svg class="nav-button-icon" viewBox="0 0 16 16" aria-hidden="true">
+        <path d="M5.5 3.1V1.8m5 1.3V1.8M4.6 4.4h6.8A2.1 2.1 0 0 1 13.5 6.5v3.2a2.1 2.1 0 0 1-2.1 2.1H10l-1.5 1.8-1.5-1.8H4.6a2.1 2.1 0 0 1-2.1-2.1V6.5a2.1 2.1 0 0 1 2.1-2.1Z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+        <circle cx="6.2" cy="7.7" r=".8" fill="currentColor"/>
+        <circle cx="9.8" cy="7.7" r=".8" fill="currentColor"/>
+        <path d="M6.2 10c.45.45 1.03.68 1.8.68S9.35 10.45 9.8 10" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>
+      </svg>
+      <span>AI Agent Guide</span>
+    </a>
+    <a class="nav-button nav-github" href="https://github.com/somebox/bomi" target="_blank" rel="noopener">
+      <svg class="nav-button-icon" viewBox="0 0 16 16" aria-hidden="true">
+        <path d="M8 1.58a6.42 6.42 0 0 0-2.03 12.51c.32.06.44-.14.44-.31v-1.1c-1.8.39-2.18-.76-2.18-.76-.3-.74-.72-.94-.72-.94-.59-.4.04-.39.04-.39.65.05.99.67.99.67.58.98 1.52.7 1.89.54.06-.43.23-.7.41-.86-1.44-.16-2.95-.72-2.95-3.2 0-.71.25-1.29.67-1.75-.07-.16-.29-.82.06-1.71 0 0 .54-.17 1.77.67A6.2 6.2 0 0 1 8 4.68c.55 0 1.1.07 1.62.2 1.23-.84 1.77-.67 1.77-.67.35.89.13 1.55.06 1.71.42.46.67 1.04.67 1.75 0 2.49-1.51 3.03-2.96 3.2.23.2.44.58.44 1.17v1.74c0 .17.12.37.45.31A6.42 6.42 0 0 0 8 1.58Z" fill="currentColor"/>
+      </svg>
+      <span>GitHub</span>
+    </a>
+  </div>
 </nav>
 
 <main>
@@ -46,7 +62,7 @@
       </p>
 
       <p>
-        In practice, <code>bomi</code> is used inside a hardware project folder: <code>.bomi/project.yaml</code> stores the project BOM selections, <code>bomi list</code>/<code>status</code> generate BOM views from that file, and <code>bomi datasheet</code> can write PDFs plus markdown summaries into a docs folder such as <code>docs/datasheets/</code>. Part and category data are cached locally, so agents can <code>fetch</code>, <code>search</code>, <code>query</code>, <code>info</code>, and <code>compare</code> parts without repeated browser work. Datasheet analysis and markdown summaries require <code>openrouter_api_key</code> in the global config file (<code>~/Library/Application Support/bomi/config.yaml</code> on macOS, <code>~/.local/share/bomi/config.yaml</code> on Linux).
+        In practice, <code>bomi</code> is used inside a hardware project folder: <code>.bomi/project.yaml</code> stores the project BOM selections, <code>bomi list</code>/<code>status</code> generate BOM views from that file, and <code>bomi datasheet</code> can write PDFs plus markdown summaries into a docs folder such as <code>docs/datasheets/</code>. Part and category data are cached locally, so agents can <code>fetch</code>, <code>search</code>, <code>query</code>, <code>info</code>, and <code>compare</code> parts without repeated browser work. Datasheet analysis and markdown summaries require <code>openrouter_api_key</code> in the global config file (<code>~/Library/Application Support/bomi/config.yaml</code> on macOS, <code>$XDG_DATA_HOME/bomi/config.yaml</code> on Linux, by default <code>~/.local/share/bomi/config.yaml</code>). <code>bomi --version</code> prints the installed version.
       </p>
 
       <div class="callout">
@@ -60,10 +76,14 @@
         <li><code>search</code> is live and also updates the local cache. <code>search --category</code> resolves a synced subcategory name for the API. <code>query --category</code> uses substring matching on cached <code>parts.category</code> instead.</li>
         <li><code>query</code> is local-cache only — fast and offline.</li>
         <li><code>--package</code>, <code>--min-stock</code>, <code>--max-price</code>, and <code>--attr</code> use the same rules for <code>search</code> (after results are normalized) and <code>query</code> (SQL). <code>--basic-only</code> / <code>--preferred-only</code> apply on the API for <code>search</code> and in SQL for <code>query</code>, but are not re-checked locally after a <code>search</code>.</li>
-        <li><code>info</code>, <code>compare</code>, <code>analyze</code>, and <code>datasheet</code> need the part in the local cache — run <code>fetch</code> if needed. <code>select</code> fetches automatically when the part is missing.</li>
-        <li><code>select</code>, <code>list</code>/<code>bom</code>, <code>status</code>, <code>deselect</code>, and <code>relabel</code> need project context (a <code>.bomi/project.yaml</code> in the tree).</li>
+        <li><code>info</code>, <code>compare</code>, <code>analyze</code>, <code>datasheet</code> and <code>select</code> fetch a part from JLCPCB first if it is not in the local cache yet.</li>
+        <li><code>info</code> takes an LCSC code or a designator from the project, including one inside a range (<code>info U604</code> finds <code>U603-U606</code>).</li>
+        <li><code>select</code>, <code>list</code>/<code>bom</code>, <code>status</code>, <code>deselect</code>, and <code>relabel</code> need project context (a <code>.bomi/project.yaml</code> in the tree). <code>deselect</code> and <code>relabel</code> act on whole entries: use <code>R9-R20</code>, not <code>R12</code>.</li>
         <li><code>fetch --all</code> and <code>datasheet --all</code> process selected LCSC parts from the active project BOM.</li>
-        <li><code>status</code> is text-only. <code>list --format json</code> (and <code>bom --format json</code>) uses a different JSON shape than other commands — see Output Format.</li>
+        <li><code>import kicad</code> needs a project; if none is found from the current directory, it looks in the source file's folder and its parents. It reads LCSC numbers from KiCad symbol fields, groups refs into ranges, stores the KiCad value with each entry, and merges into the BOM. Preview with <code>--dry-run</code>; <code>--format json</code> gives a machine-readable change report.</li>
+        <li>Stock and prices come from the local cache. <code>list --check</code> refreshes them and flags parts JLCPCB no longer returns; <code>info</code>, <code>status</code> and JSON output show when each part was fetched.</li>
+        <li><code>status --format json</code> gives the project summary as JSON. <code>list --format json</code> (and <code>bom --format json</code>) puts its rows under <code>data</code> instead of <code>results</code> — see Output Format.</li>
+        <li>Parts are typed Basic, Preferred or Extended, as JLC classes them for assembly.</li>
       </ul>
 
       <h2 id="quick-ref">Command reference</h2>
@@ -81,21 +101,23 @@
           <tr><td>bomi fetch --all</td><td>Cache all selected LCSC parts from the active project BOM</td></tr>
           <tr><td>bomi query "keyword"</td><td>Search the local cache only</td></tr>
           <tr><td>bomi query --category "name"</td><td>Filter the local cache by category substring (<code>LIKE</code> on <code>parts.category</code>)</td></tr>
-          <tr><td>bomi info R1</td><td>Show full details for the part selected at a designator</td></tr>
-          <tr><td>bomi info CXXXXX</td><td>Show full details for one cached part by LCSC code</td></tr>
-          <tr><td>bomi compare CXXXXX CYYYYY</td><td>Compare cached parts side-by-side</td></tr>
-          <tr><td>bomi analyze CXXXXX</td><td>Analyze a cached datasheet with OpenRouter</td></tr>
+          <tr><td>bomi info R1</td><td>Show full details for the part selected at a designator (also inside a range)</td></tr>
+          <tr><td>bomi info CXXXXX</td><td>Show full details for one part by LCSC code</td></tr>
+          <tr><td>bomi compare CXXXXX CYYYYY</td><td>Compare parts side-by-side</td></tr>
+          <tr><td>bomi analyze CXXXXX</td><td>Analyze a part's datasheet with OpenRouter</td></tr>
           <tr><td>bomi datasheet CXXXXX --pdf --summary -o dir/</td><td>Download PDF and write a markdown summary</td></tr>
           <tr><td>bomi datasheet --all --pdf --summary --force -o dir/</td><td>Process datasheets for all selected LCSC parts in the active project BOM</td></tr>
-          <tr><td>bomi init</td><td>Create .bomi/project.yaml in current directory</td></tr>
+          <tr><td>bomi init</td><td>Create .bomi/project.yaml in the current directory (name defaults to the folder's)</td></tr>
           <tr><td>bomi select CXXXXX --ref U1</td><td>Add a BOM entry (fetches if not cached)</td></tr>
           <tr><td>bomi deselect U1</td><td>Remove a BOM entry by reference</td></tr>
           <tr><td>bomi relabel R1 R3</td><td>Rename a BOM reference</td></tr>
           <tr><td>bomi list</td><td>Show the full BOM with pricing and stock (<code>bom</code> is an alias)</td></tr>
-          <tr><td>bomi list --check</td><td>Refresh BOM stock and pricing from live catalog</td></tr>
+          <tr><td>bomi list --check</td><td>Refresh BOM stock and pricing from live catalog, flag parts JLCPCB no longer returns</td></tr>
           <tr><td>bomi list --format json</td><td>Export BOM as JSON</td></tr>
-          <tr><td>bomi status</td><td>Show project summary with cost estimate and warnings</td></tr>
+          <tr><td>bomi status</td><td>Show project summary: part types, cost estimate, data age and warnings</td></tr>
+          <tr><td>bomi status --format json</td><td>The same summary as JSON</td></tr>
           <tr><td>bomi import kicad board.kicad_pro</td><td>Import LCSC selections from a KiCad project (or <code>.kicad_sch</code> / BOM <code>.csv</code>)</td></tr>
+          <tr><td>bomi import kicad board.kicad_pro --dry-run --format json</td><td>Preview the import as a JSON change report</td></tr>
           <tr><td>bomi db stats</td><td>Show local cache statistics</td></tr>
         </tbody>
       </table>
@@ -122,6 +144,7 @@ bomi search "N-Channel" --category "MOSFETs"</code></pre>
       <pre class="cmd"><code class="language-bash">bomi search "buck converter 3.3V"
 bomi fetch C9865
 bomi info C9865
+bomi info U3
 bomi compare C9865 C28023</code></pre>
 
       <h3>Filter by attributes</h3>
@@ -142,7 +165,7 @@ bomi query --category "Slide Switches" --attr "Circuit = SP3T"</code></pre>
       <pre class="cmd"><code class="language-bash">cd my-project
 bomi init --name "My Board" --description "Description here"
 
-bomi select C9865 --ref U3 --qty 1 --notes "3.3V buck"
+bomi select C9865 --ref U3 --qty 1 --notes "3.3V buck, chosen for low quiescent current"
 bomi select C8678 --ref D3 --qty 1 --notes "catch diode"
 
 bomi list
@@ -150,14 +173,24 @@ bomi list --check
 bomi status</code></pre>
 
       <h3>Import a KiCad BOM</h3>
+      <p>When the schematic already has LCSC numbers in a symbol field, import them and let <code>bomi</code> check stock and cost:</p>
       <pre class="cmd"><code class="language-bash">bomi init --name "My Board"
-bomi import kicad hardware/board.kicad_pro --dry-run
+bomi import kicad hardware/board.kicad_pro --dry-run   # added / updated / conflicts / missing LCSC
 bomi import kicad hardware/board.kicad_pro
 bomi status</code></pre>
       <p>
         Reads LCSC numbers from KiCad symbol fields (<code>LCSC</code>, <code>LCSC Part #</code>, <code>JLCPCB Part #</code>, ...)
-        via <code>kicad-cli</code>, or from a KiCad BOM CSV. Parts sharing an LCSC number become one entry per reference range
-        (<code>R211-R218</code>). Re-run after schematic changes; <code>--replace</code> makes the BOM match KiCad exactly.
+        via <code>kicad-cli</code> (KiCad 7+), or from a BOM CSV exported by KiCad, which works without KiCad installed.
+        Parts sharing an LCSC number become one entry per reference range (<code>R211-R218</code>), with the KiCad value stored as the entry's <code>value</code>.
+      </p>
+      <p>
+        Re-run after schematic changes; it only updates what changed. The part, quantity and KiCad value follow the schematic; notes you wrote stay.
+        Use <code>--replace</code> when KiCad should fully define the BOM, <code>--include-missing</code> to track parts without an LCSC number as TBD,
+        and <code>--field</code> if the LCSC field has an unusual name.
+      </p>
+      <p>
+        BOMs imported before bomi 1.1 kept the KiCad value in the notes. The first import with 1.1 moves it to <code>value</code>; where the notes
+        differ from the current KiCad value (for example after a part change), it keeps them and lists them under "Check notes", since they may hold an old value.
       </p>
 
       <h3>Work with datasheets</h3>
@@ -168,26 +201,66 @@ bomi fetch --all --force
 bomi datasheet --all --pdf --summary --force -o docs/datasheets/
 bomi datasheet C9865 --pdf --summary -o docs/datasheets/</code></pre>
       <p>
-        The <code>analyze</code> command sends the datasheet PDF to OpenRouter and returns structured markdown.
-        Requires an OpenRouter API key in config. The <code>datasheet</code> command writes files to disk:
-        a PDF and (with <code>--summary</code>) a <code>.md</code> alongside it.
+        The <code>analyze</code> command sends the datasheet PDF to OpenRouter and returns structured markdown covering
+        key specs, pin descriptions, application circuit values, and design notes. Pass <code>--prompt</code> only when you
+        need something specific beyond that. Requires an OpenRouter API key in config.
+      </p>
+      <p>
+        The <code>datasheet</code> command writes files to disk: a PDF and (with <code>--summary</code>) a <code>.md</code> alongside it.
+        The markdown summary is useful as context for later agent queries. It writes to <code>-o</code>, else the project's
+        <code>datasheet_dir</code> (set with <code>bomi init --datasheet-dir</code>), else the <code>datasheet_output_dir</code> config,
+        else <code>docs/datasheets</code> in the project, else the current directory. It exits with status 1 if any part could not be
+        downloaded or summarized.
+      </p>
+      <p>For LCSC parts, <code>bomi</code> tries these addresses in order until one returns a PDF, with plain HTTP and no browser:</p>
+      <ol>
+        <li>The datasheet URL cached from JLC (<code>dataManualUrl</code>, a <code>www.lcsc.com/datasheet/...C&lt;code&gt;.pdf</code> page).</li>
+        <li><code>https://wmsc.lcsc.com/wmsc/upload/file/pdf/v2/&lt;code&gt;.pdf</code>. For many parts this now returns a short script that redirects to the next address.</li>
+        <li><code>https://datasheet.lcsc.com/datasheet/pdf/&lt;hash&gt;.pdf?productCode=&lt;code&gt;</code>, sent with a browser User-Agent and a <code>www.lcsc.com</code> Referer. The hash is read from the pages above, or else from the viewer page <code>https://www.lcsc.com/datasheet/&lt;code&gt;.pdf</code>.</li>
+      </ol>
+      <p>
+        If none of them gives a PDF, the command prints the datasheet URL to download by hand, and the path to save the PDF to;
+        the next run uses that file instead of downloading (unless <code>--force</code>).
       </p>
 
       <h2 id="output">Output format</h2>
-      <p>Most commands support <code>--format table|json|csv|markdown</code>. JSON uses this envelope:</p>
+      <p>
+        The research commands (<code>search</code>, <code>query</code>, <code>fetch</code>, <code>info</code>, <code>compare</code>,
+        <code>analyze</code>, <code>db stats</code>) and <code>list</code>/<code>bom</code> support <code>--format table|json|csv|markdown</code>;
+        <code>status</code> and <code>import kicad</code> support <code>table|json</code>. JSON uses this envelope:
+      </p>
       <pre class="json-out"><code class="language-json">{
   "status": "ok",
   "command": "search",
   "count": 1,
   "results": [ ... ]
 }</code></pre>
-      <p><code>list --format json</code> (and <code>bom --format json</code>) is different — it uses <code>data</code> instead of <code>results</code>:</p>
+      <p>
+        <code>list --format json</code> (and <code>bom --format json</code>) is different — it uses <code>data</code> instead of <code>results</code>.
+        Each row has the selection (<code>ref</code>, <code>lcsc</code>, <code>quantity</code>, <code>value</code>, <code>notes</code>, <code>warnings</code>)
+        and, when the part is cached, <code>mfr_part</code>, <code>manufacturer</code>, <code>description</code>, <code>package</code>, <code>type</code>,
+        <code>stock</code>, <code>price</code> (qty 1), <code>prices</code> and <code>fetched_at</code>:
+      </p>
       <pre class="json-out"><code class="language-json">{
   "status": "ok",
-  "command": "bom",
-  "data": [ ... ]
+  "command": "list",
+  "count": 1,
+  "data": [
+    {
+      "ref": "R1-R3",
+      "lcsc": "C25744",
+      "quantity": 3,
+      "value": "10k",
+      "notes": "",
+      "warnings": [],
+      "type": "Basic",
+      "stock": 35925697,
+      "price": 0.0015,
+      "fetched_at": "2026-12-08T10:12:44+00:00"
+    }
+  ]
 }</code></pre>
-      <p><code>status</code> is text-only and does not support <code>--format</code>.</p>
+      <p>(Rows are shortened here.) <code>bom --format json</code> gives <code>"command": "bom"</code>.</p>
 
       <h2 id="context">Project context</h2>
       <p>Project context is resolved in this order:</p>
@@ -197,11 +270,21 @@ bomi datasheet C9865 --pdf --summary -o docs/datasheets/</code></pre>
         <li>Walk up from the current directory until <code>.bomi/project.yaml</code> is found</li>
       </ol>
       <p>
-        <code>bomi init</code> also appends datasheet PDF ignore rules to <code>.gitignore</code>.
+        <code>bomi init</code> also appends datasheet PDF ignore rules to the <code>.gitignore</code> at the root of the git repository
+        (or of the project when it is not in a repository).
       </p>
       <p>
         If running from outside the project tree (e.g. via <code>uv run --directory</code>),
         set <code>BOMI_PROJECT</code> to avoid needing <code>--project</code> on every command.
+      </p>
+
+      <h3>In pcb-kit repositories</h3>
+      <p>
+        <a href="https://github.com/somebox/pcb-kit" target="_blank" rel="noopener">pcb-kit</a> keeps one bomi project per board, in
+        <code>boards/&lt;board&gt;/.bomi/</code>, and the datasheets for the whole repository in <code>docs/datasheets/</code> at its root.
+        Run bomi from the board's folder (or pass <code>--project boards/&lt;board&gt;</code>).
+        <code>bomi import kicad boards/&lt;board&gt;/&lt;board&gt;.kicad_sch</code> also works from the repository root.
+        A board created with <code>bomi init --datasheet-dir ../../docs/datasheets</code> sends <code>bomi datasheet</code> there without <code>-o</code>.
       </p>
 
       <h2 id="configuration">Configuration (project.yaml + global options)</h2>
@@ -213,39 +296,60 @@ bomi datasheet C9865 --pdf --summary -o docs/datasheets/</code></pre>
       <pre class="data-block"><code class="language-yaml">name: my-board
 description: Motor driver board
 created: "2026-03-19"
+datasheet_dir: ../../docs/datasheets
 selections:
+  - ref: R1-R8
+    lcsc: C25744
+    quantity: 8
+    value: 10k
   - ref: U3
     lcsc: C9865
     quantity: 1
-    notes: 3.3V buck regulator</code></pre>
-      <p>Core fields: <code>name</code>, <code>description</code>, <code>created</code>, and <code>selections[]</code> entries with <code>ref</code>, <code>lcsc</code>, <code>quantity</code>, <code>notes</code> (plus optional alternatives).</p>
+    notes: 3.3V buck regulator, chosen for low quiescent current
+  - ref: J1
+    lcsc: null
+    quantity: 1
+    value: USB_C_Receptacle</code></pre>
+      <p>Core fields:</p>
+      <ul>
+        <li><code>name</code>, <code>description</code>, <code>created</code>, and optional <code>datasheet_dir</code> (relative to the project folder)</li>
+        <li><code>selections[]</code> entries with <code>ref</code> (a designator or a range such as <code>R1-R8</code>), <code>lcsc</code> (<code>null</code> while the part is TBD), <code>quantity</code>, and optional <code>value</code> (written by <code>import kicad</code>), <code>notes</code> and <code>alternatives</code></li>
+      </ul>
 
       <h3>Global config: <code>config.yaml</code></h3>
       <p>Global config lives at:</p>
       <ul>
         <li>macOS: <code>~/Library/Application Support/bomi/config.yaml</code></li>
-        <li>Linux: <code>~/.local/share/bomi/config.yaml</code></li>
+        <li>Linux: <code>$XDG_DATA_HOME/bomi/config.yaml</code> (by default <code>~/.local/share/bomi/config.yaml</code>)</li>
       </ul>
       <p>Relevant keys:</p>
       <pre class="data-block"><code class="language-yaml">openrouter_api_key: sk-or-v1-...
 default_model: anthropic/claude-sonnet-4.6
-datasheet_output_dir: docs/datasheets</code></pre>
+datasheet_output_dir: docs/datasheets
+low_stock_threshold: 5000</code></pre>
       <p>How they are used:</p>
       <ul>
         <li><code>openrouter_api_key</code>: required for <code>analyze</code> and <code>datasheet --summary/--summarize</code></li>
         <li><code>default_model</code>: default model for analyze/summaries when <code>--model</code> is not provided</li>
-        <li><code>datasheet_output_dir</code>: default output path for <code>bomi datasheet</code> when <code>-o/--output</code> is not provided</li>
+        <li><code>datasheet_output_dir</code>: output directory for <code>bomi datasheet</code> when neither <code>-o/--output</code> nor the project's <code>datasheet_dir</code> is set</li>
+        <li><code>low_stock_threshold</code>: <code>list</code> and <code>status</code> warn about parts with less stock than this (default 1000), and always about parts with less stock than the board needs</li>
       </ul>
-      <p>Environment variables override config values: <code>BOMI_OPENROUTER_API_KEY</code>, <code>BOMI_DEFAULT_MODEL</code>, <code>BOMI_DATASHEET_OUTPUT_DIR</code>.</p>
+      <p>Environment variables override config values:</p>
+      <ul>
+        <li><code>BOMI_OPENROUTER_API_KEY</code></li>
+        <li><code>BOMI_DEFAULT_MODEL</code></li>
+        <li><code>BOMI_DATASHEET_OUTPUT_DIR</code></li>
+        <li><code>BOMI_LOW_STOCK_THRESHOLD</code></li>
+        <li><code>BOMI_KICAD_CLI</code> (path to <code>kicad-cli</code> for <code>import kicad</code>)</li>
+      </ul>
 
       <h2 id="defaults">Good defaults</h2>
       <ul>
         <li>Run <code>sync</code> once before relying on <code>search --category</code>.</li>
-        <li>Run <code>fetch</code> before <code>info</code>, <code>compare</code>, <code>analyze</code>, or <code>datasheet</code> (unless you use <code>select</code>, which can fetch for you).</li>
         <li>Use <code>query</code> when you want fast, offline, reproducible filtering from the local cache.</li>
-        <li>Use <code>list --check</code> before ordering to refresh stock and pricing from the live catalog.</li>
-        <li>Use one reference per BOM line when possible (<code>R1</code>, <code>U2</code>, etc.).</li>
-        <li>Add <code>--notes</code> to selections to record why a part was chosen.</li>
+        <li>Use <code>list --check</code> before ordering to refresh stock and pricing from the live catalog. Cached stock can be days old; check the fetch dates <code>status</code> shows.</li>
+        <li>One entry per part and contiguous range: <code>R1-R8</code> for eight identical resistors, separate entries where the part differs.</li>
+        <li>Add <code>--notes</code> to selections to record why a part was chosen — this context persists in the project file.</li>
         <li>Commit <code>.bomi/project.yaml</code> with every BOM change so decisions are tracked in git.</li>
       </ul>
     </div>
@@ -259,7 +363,9 @@ datasheet_output_dir: docs/datasheets</code></pre>
     <a href="vibe.html">Getting Started</a>
     <a href="guide.html">Agent Guide</a>
     <a href="examples.html">Examples</a>
+    <a href="presentation/">Demo deck</a>
     <a href="https://github.com/somebox/bomi" target="_blank">GitHub ↗</a>
+    <a href="https://github.com/somebox/pcb-kit" target="_blank" rel="noopener">pcb-kit ↗</a>
   </div>
   <div>bomi v__BUILD_VERSION__ &nbsp;·&nbsp; <a href="https://swiss.social/@somebox" target="_blank">Jeremy Seitz</a> &nbsp;·&nbsp; MIT license &nbsp;·&nbsp; built __BUILD_DATE__</div>
 </footer>
