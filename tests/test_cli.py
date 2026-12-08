@@ -445,6 +445,34 @@ class TestBom:
         assert offline_client.search.call_count == 1
         assert "no longer returns this part" in result.output
 
+    def test_check_warning_shown_for_csv_and_markdown(
+        self, runner, patched_db, tmp_path, monkeypatch, offline_client
+    ):
+        monkeypatch.chdir(tmp_path)
+        runner.invoke(cli, ["init", "--name", "test"])
+        monkeypatch.setattr("bomi.project.get_db_path", lambda: patched_db.db_path)
+        runner.invoke(cli, ["select", "C8287", "--ref", "R1"])
+        for fmt in ("csv", "markdown"):
+            result = runner.invoke(cli, ["list", "--check", "--format", fmt])
+            assert result.exit_code == 0, result.output
+            assert "R1: JLCPCB search no longer returns this part" in result.output
+
+    def test_stock_checked_against_total_demand(self, runner, patched_db, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)
+        runner.invoke(cli, ["init", "--name", "test"])
+        monkeypatch.setattr("bomi.project.get_db_path", lambda: patched_db.db_path)
+        project_yaml = tmp_path / ".bomi" / "project.yaml"
+        data = yaml.safe_load(project_yaml.read_text())
+        # Two entries of 300,000 each: the sample part's 500,000 covers either, not both.
+        data["selections"] = [
+            {"ref": "R1-R300000", "lcsc": "C8287", "quantity": 300000},
+            {"ref": "R300001-R600000", "lcsc": "C8287", "quantity": 300000},
+        ]
+        project_yaml.write_text(yaml.safe_dump(data, sort_keys=False))
+        result = runner.invoke(cli, ["list", "--format", "json"])
+        rows = json.loads(result.output)["data"]
+        assert all("below the 600,000 this board needs" in r["warnings"][0] for r in rows)
+
     def test_low_stock_threshold_from_config(self, runner, patched_db, tmp_path, monkeypatch):
         monkeypatch.chdir(tmp_path)
         runner.invoke(cli, ["init", "--name", "test"])

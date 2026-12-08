@@ -952,11 +952,15 @@ def _display_project_bom(ctx, check, fmt, command_name):
     if fmt == "json":
         click.echo(format_bom_json(bom_entries, command_name))
 
-    elif fmt == "csv":
-        click.echo(format_bom_csv(bom_entries))
-
-    elif fmt == "markdown":
-        click.echo(format_bom_markdown(project, bom_entries))
+    elif fmt in ("csv", "markdown"):
+        if fmt == "csv":
+            click.echo(format_bom_csv(bom_entries))
+        else:
+            click.echo(format_bom_markdown(project, bom_entries))
+        # Neither format has a place for warnings: show them on stderr, as the table does.
+        for entry in bom_entries:
+            for w in entry["warnings"]:
+                click.echo(f"  ⚠ {entry['ref']}: {w}", err=True)
 
     else:
         table_text, warn_pairs = format_bom_table(bom_entries)

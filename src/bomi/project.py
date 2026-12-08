@@ -80,10 +80,15 @@ def _selection_from_dict(d: dict) -> Selection:
         ref=canonical_ref,
         lcsc=d.get("lcsc"),
         quantity=d.get("quantity", 1),
-        notes=str(d.get("notes", "") or ""),
+        notes=_text(d.get("notes")),
         alternatives=alts,
-        value=str(d.get("value", "") or ""),
+        value=_text(d.get("value")),
     )
+
+
+def _text(v) -> str:
+    """A YAML scalar as text: missing/null is "", anything else (0 included) its string."""
+    return "" if v is None else str(v)
 
 
 def _ref_sort_key(ref: str) -> tuple:
@@ -322,6 +327,11 @@ def resolve_bom(project: Project, unconfirmed: dict[str, str] | None = None) -> 
     """
     threshold = low_stock_threshold()
     unconfirmed = unconfirmed or {}
+    # Stock is checked against the board's whole demand for a part, across its entries.
+    demand: dict[str, int] = {}
+    for sel in project.selections:
+        if sel.lcsc:
+            demand[sel.lcsc] = demand.get(sel.lcsc, 0) + sel.quantity
     with Database(get_db_path()) as db:
         results = []
         for sel in project.selections:
@@ -339,9 +349,11 @@ def resolve_bom(project: Project, unconfirmed: dict[str, str] | None = None) -> 
                 part = db.get_part(sel.lcsc)
                 if part:
                     entry["part"] = part
-                    if part.stock < sel.quantity:
+                    need = demand[sel.lcsc]
+                    if part.stock < need:
                         entry["warnings"].append(
-                            f"Stock {part.stock:,} is below the {sel.quantity} this board needs"
+                            f"Stock {part.stock:,} is below the {need:,} this board needs"
+                            + (" (all entries with this part)" if need > sel.quantity else "")
                         )
                     elif part.stock < threshold:
                         entry["warnings"].append(f"Low stock: {part.stock:,} (< {threshold:,})")

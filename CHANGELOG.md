@@ -23,7 +23,8 @@ and versions follow [Semantic Versioning](https://semver.org/). How to cut a rel
   their JSON, CSV and markdown output. The `list` JSON also gains `count`, `value`, `mfr_part`, `manufacturer`,
   `type`, the price tiers and `fetched_at`; its CSV gains `Value` and `Fetched` columns.
 - **`low_stock_threshold`** config key (or `BOMI_LOW_STOCK_THRESHOLD`) sets when `list` and `status` warn
-  about low stock. They now also warn when stock is below the quantity on the board.
+  about low stock. They now also warn when stock is below what the board needs of a part, across all its
+  entries.
 - **`bomi init --datasheet-dir DIR`** stores a datasheet directory in `project.yaml`, which `bomi datasheet`
   uses when no `-o` is given. `bomi init` without `--name` uses the folder's name (it asks only in a terminal).
 - **A third LCSC datasheet address.** `bomi datasheet` now finds PDFs that the JLC and wmsc addresses no

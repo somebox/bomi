@@ -56,6 +56,17 @@ class TestInitProject:
         rules = (tmp_path / ".gitignore").read_text().splitlines()
         assert rules.count("docs/datasheets/*.pdf") == 1
 
+    def test_zero_value_and_notes_survive_loading(self, tmp_path):
+        project = init_project(tmp_path, name="t")
+        yaml_path = tmp_path / ".bomi" / "project.yaml"
+        data = yaml.safe_load(yaml_path.read_text())
+        data["selections"] = [{"ref": "R1", "lcsc": "C17168", "quantity": 1, "value": 0, "notes": 0}]
+        yaml_path.write_text(yaml.safe_dump(data))
+        sel = load_project(tmp_path).selections[0]
+        assert (sel.value, sel.notes) == ("0", "0")
+        save_project(load_project(tmp_path))
+        assert yaml.safe_load(yaml_path.read_text())["selections"][0]["value"] == "0"
+
     def test_datasheet_dir_round_trip(self, tmp_path):
         init_project(tmp_path / "b", name="b", datasheet_dir="../docs/ds")
         loaded = load_project(tmp_path / "b")
