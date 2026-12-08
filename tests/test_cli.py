@@ -25,6 +25,14 @@ def mock_db(tmp_path, sample_part):
     return db
 
 
+@pytest.fixture(autouse=True)
+def offline_client():
+    """No test reaches JLCPCB: unless a test patches JLCPCBClient itself, searches return nothing."""
+    with patch("bomi.cli.JLCPCBClient") as cls:
+        cls.return_value.search.return_value = {"code": 200, "data": {"componentPageInfo": {"list": []}}}
+        yield cls.return_value
+
+
 @pytest.fixture
 def patched_db(mock_db):
     """Patch get_db to return our test database.
@@ -54,10 +62,33 @@ class TestInfo:
         assert data["count"] == 1
         assert data["results"][0]["lcsc_code"] == "C8287"
 
-    def test_info_not_found(self, runner, patched_db):
+    def test_info_not_found(self, runner, patched_db, offline_client):
         result = runner.invoke(cli, ["info", "C99999"])
         assert result.exit_code != 0
         assert "not found" in result.output
+        offline_client.search.assert_called_once_with("C99999", page_size=5)
+
+    def test_info_fetches_uncached_part(self, runner, patched_db, offline_client, sample_search_response):
+        patched_db.clear()
+        offline_client.search.return_value = sample_search_response
+        result = runner.invoke(cli, ["info", "C8287"])
+        assert result.exit_code == 0, result.output
+        assert "Fetching C8287" in result.output
+        assert patched_db.get_part("C8287") is not None
+
+    def test_info_shows_type_and_fetch_date(self, runner, patched_db):
+        result = runner.invoke(cli, ["info", "C8287"])
+        assert "Basic" in result.output
+        assert "Fetched:" in result.output
+
+    def test_info_designator_inside_range(self, runner, patched_db, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)
+        runner.invoke(cli, ["init", "--name", "test"])
+        monkeypatch.setattr("bomi.project.get_db_path", lambda: patched_db.db_path)
+        runner.invoke(cli, ["select", "C8287", "--ref", "R3-R6", "--qty", "4"])
+        result = runner.invoke(cli, ["info", "R5"])
+        assert result.exit_code == 0, result.output
+        assert "C8287" in result.output and "YAGEO" in result.output
 
     def test_info_by_designator(self, runner, patched_db, tmp_path, monkeypatch):
         monkeypatch.chdir(tmp_path)
@@ -156,6 +187,14 @@ class TestCompare:
     def test_compare_not_found(self, runner, patched_db):
         result = runner.invoke(cli, ["compare", "C99999"])
         assert result.exit_code != 0
+        assert "not found on JLCPCB" in result.output
+
+    def test_compare_fetches_uncached(self, runner, patched_db, offline_client, sample_search_response):
+        patched_db.clear()
+        offline_client.search.return_value = sample_search_response
+        result = runner.invoke(cli, ["compare", "C8287", "--format", "json"])
+        assert result.exit_code == 0, result.output
+        assert json.loads(result.output.split("\n", 1)[1])["results"][0]["type"] == "Basic"
 
     def test_compare_json(self, runner, patched_db):
         result = runner.invoke(cli, ["compare", "C8287", "--format", "json"])
@@ -189,6 +228,27 @@ class TestInit:
         assert result.exit_code == 0
         assert "Created" in result.output
         assert (tmp_path / ".bomi" / "project.yaml").exists()
+
+    def test_init_defaults_name_to_directory(self, runner, tmp_path, monkeypatch):
+        board = tmp_path / "my-board"
+        board.mkdir()
+        monkeypatch.chdir(board)
+        result = runner.invoke(cli, ["init"])  # CliRunner's stdin is not a terminal: no prompt
+        assert result.exit_code == 0, result.output
+        data = yaml.safe_load((board / ".bomi" / "project.yaml").read_text())
+        assert data["name"] == "my-board"
+
+    def test_init_datasheet_dir_in_git_repo(self, runner, tmp_path, monkeypatch):
+        (tmp_path / ".git").mkdir()
+        board = tmp_path / "boards" / "main"
+        board.mkdir(parents=True)
+        monkeypatch.chdir(board)
+        result = runner.invoke(cli, ["init", "--name", "main", "--datasheet-dir", "../../docs/datasheets"])
+        assert result.exit_code == 0, result.output
+        data = yaml.safe_load((board / ".bomi" / "project.yaml").read_text())
+        assert data["datasheet_dir"] == "../../docs/datasheets"
+        assert not (board / ".gitignore").exists()
+        assert "docs/datasheets/*.pdf" in (tmp_path / ".gitignore").read_text().splitlines()
 
     def test_init_already_exists(self, runner, tmp_path, monkeypatch):
         monkeypatch.chdir(tmp_path)
@@ -316,7 +376,10 @@ class TestBom:
         assert result.exit_code == 0
         data = json.loads(result.output)
         assert data["status"] == "ok"
-        assert len(data["data"]) == 1
+        assert data["count"] == 1 and len(data["data"]) == 1
+        row = data["data"][0]
+        assert row["type"] == "Basic" and row["mfr_part"] == "RC0402FR-0710KL"
+        assert row["fetched_at"] and len(row["prices"]) == 3
 
     def test_bom_csv(self, runner, patched_db, tmp_path, monkeypatch):
         monkeypatch.chdir(tmp_path)
@@ -368,6 +431,29 @@ class TestBom:
         assert "[R1](#c8287)" in result.output
         assert '<a id="c8287"></a>' in result.output
 
+    def test_check_refreshes_each_code_once_and_flags_missing(
+        self, runner, patched_db, tmp_path, monkeypatch, offline_client
+    ):
+        monkeypatch.chdir(tmp_path)
+        runner.invoke(cli, ["init", "--name", "test"])
+        monkeypatch.setattr("bomi.project.get_db_path", lambda: patched_db.db_path)
+        runner.invoke(cli, ["select", "C8287", "--ref", "R1"])
+        runner.invoke(cli, ["select", "C8287", "--ref", "R2"])
+        offline_client.search.reset_mock()
+        result = runner.invoke(cli, ["list", "--check"])
+        assert result.exit_code == 0, result.output
+        assert offline_client.search.call_count == 1
+        assert "no longer returns this part" in result.output
+
+    def test_low_stock_threshold_from_config(self, runner, patched_db, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)
+        runner.invoke(cli, ["init", "--name", "test"])
+        monkeypatch.setattr("bomi.project.get_db_path", lambda: patched_db.db_path)
+        runner.invoke(cli, ["select", "C8287", "--ref", "R1"])
+        monkeypatch.setenv("BOMI_LOW_STOCK_THRESHOLD", "600000")  # sample part has 500,000
+        result = runner.invoke(cli, ["list"])
+        assert "Low stock: 500,000 (< 600,000)" in result.output
+
 
 class TestStatus:
     def test_status(self, runner, patched_db, tmp_path, monkeypatch):
@@ -383,6 +469,34 @@ class TestStatus:
         assert "test" in result.output
         assert "Selections: 1" in result.output
         assert "Est. cost:" in result.output
+        assert "1 Basic, 0 Preferred, 0 Extended" in result.output
+
+    def test_status_json(self, runner, patched_db, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)
+        runner.invoke(cli, ["init", "--name", "test"])
+        monkeypatch.setattr("bomi.project.get_db_path", lambda: patched_db.db_path)
+        runner.invoke(cli, ["select", "C8287", "--ref", "R1-R2", "--qty", "2"])
+        result = runner.invoke(cli, ["status", "--format", "json"])
+        assert result.exit_code == 0, result.output
+        data = json.loads(result.output)
+        assert data["command"] == "status"
+        summary = data["results"][0]
+        assert summary["components"] == 2 and summary["unique_parts"] == 1
+        assert summary["types"] == {"basic": 1, "preferred": 0, "extended": 0}
+        assert summary["est_cost_qty1"] == round(2 * 0.0037, 4)
+        assert summary["warnings"] == [] and summary["oldest_fetch"]
+
+
+class TestVersion:
+    def test_version_flag(self, runner):
+        from importlib.metadata import version
+        result = runner.invoke(cli, ["--version"])
+        assert result.exit_code == 0
+        assert version("bomi") in result.output
+
+    def test_about_shows_version(self, runner):
+        from importlib.metadata import version
+        assert version("bomi") in runner.invoke(cli, ["about"]).output
 
 
 class TestSearch:
@@ -654,6 +768,31 @@ class TestDatasheet:
         assert pdf_path.exists()
 
 
+class TestDatasheetFailures:
+    @patch("bomi.analysis.download_pdf", return_value=None)
+    def test_failed_download_exits_nonzero(self, mock_download_pdf, runner, patched_db, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)
+        result = runner.invoke(cli, ["datasheet", "C8287", "-o", str(tmp_path)])
+        assert result.exit_code == 1
+        assert "Download manually" in result.output and "Failed: 1 of 1" in result.output
+
+    def test_unknown_part_exits_nonzero(self, runner, patched_db, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)
+        result = runner.invoke(cli, ["datasheet", "C99999", "-o", str(tmp_path)])
+        assert result.exit_code == 1
+
+    @patch("bomi.analysis.download_pdf", return_value=b"%PDF-1.4 x")
+    def test_project_datasheet_dir(self, mock_download_pdf, runner, patched_db, tmp_path, monkeypatch):
+        board = tmp_path / "boards" / "main"
+        board.mkdir(parents=True)
+        monkeypatch.chdir(board)
+        monkeypatch.delenv("BOMI_PROJECT", raising=False)
+        runner.invoke(cli, ["init", "--name", "main", "--datasheet-dir", "../../docs/datasheets"])
+        result = runner.invoke(cli, ["datasheet", "C8287"])
+        assert result.exit_code == 0, result.output
+        assert (tmp_path / "docs" / "datasheets" / "RC0402FR-0710KL_C8287.pdf").exists()
+
+
 class TestImportKicad:
     FIXTURE = str(__import__("pathlib").Path(__file__).parent / "fixtures" / "kicad" / "bom_grouped.csv")
 
@@ -672,7 +811,7 @@ class TestImportKicad:
         assert "No LCSC:    H1" in result.output
         data = yaml.safe_load((project_dir / ".bomi" / "project.yaml").read_text())
         refs = {s["ref"]: s for s in data["selections"]}
-        assert refs["R1-R3"] == {"ref": "R1-R3", "lcsc": "C25744", "quantity": 3, "notes": "10k"}
+        assert refs["R1-R3"] == {"ref": "R1-R3", "lcsc": "C25744", "quantity": 3, "value": "10k"}
         assert refs["U1"]["lcsc"] == "C41378174"
 
     def test_dry_run_writes_nothing(self, runner, project_dir, patched_db):
@@ -705,6 +844,35 @@ class TestImportKicad:
         result = runner.invoke(cli, ["import", "kicad", self.FIXTURE, "--no-fetch"])
         assert result.exit_code == 0, result.output
         assert "R1-R3 (C25744) overlaps existing R1-R2" in result.output
+
+    def test_finds_project_from_source(self, runner, patched_db, tmp_path, monkeypatch):
+        board = tmp_path / "boards" / "main"
+        board.mkdir(parents=True)
+        monkeypatch.chdir(board)
+        monkeypatch.delenv("BOMI_PROJECT", raising=False)
+        runner.invoke(cli, ["init", "--name", "main"])
+        source = board / "bom.csv"
+        source.write_text(__import__("pathlib").Path(self.FIXTURE).read_text())
+        monkeypatch.chdir(tmp_path)  # the repo root, above the project
+        result = runner.invoke(cli, ["import", "kicad", "boards/main/bom.csv", "--no-fetch"])
+        assert result.exit_code == 0, result.output
+        assert "Added:      4" in result.output
+
+    def test_reimport_refreshes_value_and_reports_old_notes(self, runner, project_dir, patched_db):
+        project_yaml = project_dir / ".bomi" / "project.yaml"
+        data = yaml.safe_load(project_yaml.read_text())
+        # Entries as bomi 1.0 wrote them: the KiCad value in the notes.
+        data["selections"] = [
+            {"ref": "R1-R3", "lcsc": "C25744", "quantity": 3, "notes": "10k"},
+            {"ref": "R7", "lcsc": "C99999", "quantity": 1, "notes": "33"},
+        ]
+        project_yaml.write_text(yaml.safe_dump(data, sort_keys=False))
+        result = runner.invoke(cli, ["import", "kicad", self.FIXTURE, "--no-fetch"])
+        assert result.exit_code == 0, result.output
+        assert "Check notes: 1" in result.output
+        refs = {s["ref"]: s for s in yaml.safe_load(project_yaml.read_text())["selections"]}
+        assert refs["R1-R3"] == {"ref": "R1-R3", "lcsc": "C25744", "quantity": 3, "value": "10k"}
+        assert refs["R7"]["value"] != "33" and refs["R7"]["notes"] == "33"
 
     def test_requires_project(self, runner, tmp_path, monkeypatch):
         monkeypatch.chdir(tmp_path)

@@ -91,3 +91,26 @@ def test_format_bom_markdown_grouping():
     assert "# g" in md
     assert "R1, R2" in md or "R2, R1" in md
     assert "2 line items (1 unique parts)" in md
+
+
+def test_bom_table_value_column_only_when_values_exist():
+    p = _sample_part()
+    entry = {"ref": "R1", "lcsc": "C123", "quantity": 1, "notes": "", "warnings": [], "part": p}
+    text, _ = format_bom_table([entry])
+    assert "Value" not in text.splitlines()[0]
+    text, _ = format_bom_table([dict(entry, value="10k")])
+    assert "Value" in text.splitlines()[0] and "10k" in text
+
+
+def test_bom_markdown_types_and_values():
+    p = _sample_part()  # base + preferred: Basic
+    ext = Part(lcsc_code="C9", mfr_part="X", library_type="expand", preferred=True, prices=[PriceTier(1, None, 1.0)])
+    entries = [
+        {"ref": "R1-R2", "lcsc": "C123", "quantity": 2, "value": "10k", "notes": "", "warnings": [], "part": p},
+        {"ref": "U1", "lcsc": "C9", "quantity": 1, "value": "", "notes": "a | b", "warnings": [], "part": ext},
+    ]
+    md = format_bom_markdown(Project(name="demo"), entries)
+    assert "1 Basic, 1 Preferred, 0 Extended parts" in md
+    assert "| Ref | Qty | LCSC | Value |" in md
+    assert "| **Type** | Preferred |" in md
+    assert "a \\| b" in md

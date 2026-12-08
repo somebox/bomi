@@ -38,6 +38,19 @@ class Part:
     prices: list[PriceTier] = field(default_factory=list)
     attributes: list[Attribute] = field(default_factory=list)
 
+    @property
+    def jlc_type(self) -> str:
+        """JLC assembly class: "Basic", "Preferred" or "Extended" ("" if unknown).
+
+        JLC returns library_type "base" for Basic parts and "expand" for the rest;
+        an "expand" part with the preferred flag is a Preferred Extended part.
+        """
+        if self.library_type == "base":
+            return "Basic"
+        if self.library_type == "expand":
+            return "Preferred" if self.preferred else "Extended"
+        return ""
+
 
 @dataclass
 class Analysis:
