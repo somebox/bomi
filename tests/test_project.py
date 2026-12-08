@@ -7,6 +7,7 @@ from bomi.project import (
     Project,
     Selection,
     add_selection,
+    find_selection,
     init_project,
     load_project,
     relabel_selection,
@@ -38,6 +39,39 @@ class TestInitProject:
     def test_does_not_create_bundled_guide(self, tmp_path):
         init_project(tmp_path, name="test")
         assert not (tmp_path / "docs" / "jlcpcb-tool-guide.md").exists()
+
+    def test_gitignore_rule_in_project_outside_git(self, tmp_path):
+        init_project(tmp_path, name="test")
+        assert "docs/datasheets/*.pdf" in (tmp_path / ".gitignore").read_text().splitlines()
+
+    def test_gitignore_rule_at_git_root(self, tmp_path):
+        (tmp_path / ".git").mkdir()
+        board = tmp_path / "boards" / "a"
+        board.mkdir(parents=True)
+        init_project(board, name="a")
+        assert not (board / ".gitignore").exists()
+        assert "boards/a/docs/datasheets/*.pdf" in (tmp_path / ".gitignore").read_text().splitlines()
+        init_project(tmp_path / "boards" / "b", name="b", datasheet_dir="../../docs/datasheets")
+        init_project(tmp_path / "boards" / "c", name="c", datasheet_dir="../../docs/datasheets")
+        rules = (tmp_path / ".gitignore").read_text().splitlines()
+        assert rules.count("docs/datasheets/*.pdf") == 1
+
+    def test_zero_value_and_notes_survive_loading(self, tmp_path):
+        project = init_project(tmp_path, name="t")
+        yaml_path = tmp_path / ".bomi" / "project.yaml"
+        data = yaml.safe_load(yaml_path.read_text())
+        data["selections"] = [{"ref": "R1", "lcsc": "C17168", "quantity": 1, "value": 0, "notes": 0}]
+        yaml_path.write_text(yaml.safe_dump(data))
+        sel = load_project(tmp_path).selections[0]
+        assert (sel.value, sel.notes) == ("0", "0")
+        save_project(load_project(tmp_path))
+        assert yaml.safe_load(yaml_path.read_text())["selections"][0]["value"] == "0"
+
+    def test_datasheet_dir_round_trip(self, tmp_path):
+        init_project(tmp_path / "b", name="b", datasheet_dir="../docs/ds")
+        loaded = load_project(tmp_path / "b")
+        assert loaded.datasheet_dir == "../docs/ds"
+        assert loaded.datasheet_path() == (tmp_path / "docs" / "ds").resolve()
 
 
 class TestLoadSaveProject:
@@ -222,3 +256,28 @@ class TestResolveBom:
         entries = resolve_bom(project)
         assert entries[0]["part"] is not None
         assert entries[0]["part"].lcsc_code == "C8287"
+
+
+class TestFindSelection:
+    def _project(self, tmp_path):
+        project = init_project(tmp_path, name="t")
+        project.selections = [
+            Selection(ref="U603-U606", lcsc="C1"),
+            Selection(ref="C301-C304", lcsc="C2"),
+            Selection(ref="R1", lcsc="C3"),
+        ]
+        return project
+
+    def test_exact_and_inside_range(self, tmp_path):
+        project = self._project(tmp_path)
+        assert find_selection(project, "R1").lcsc == "C3"
+        assert find_selection(project, "U604").ref == "U603-U606"
+        assert find_selection(project, "c302").ref == "C301-C304"
+        assert find_selection(project, "U607") is None
+        assert find_selection(project, "U603-U604") is None
+
+    def test_deselect_inside_range_names_the_entry(self, tmp_path):
+        project = self._project(tmp_path)
+        save_project(project)
+        with pytest.raises(ValueError, match="part of the entry U603-U606"):
+            remove_selection(project, "U604")

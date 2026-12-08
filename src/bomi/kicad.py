@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import csv
 import io
-import os
 import re
 import shutil
 import subprocess
@@ -94,8 +93,10 @@ def normalize_lcsc(value: str) -> str | None:
 
 
 def find_kicad_cli(explicit: str | None = None) -> str | None:
-    """Locate kicad-cli: explicit path, BOMI_KICAD_CLI, PATH, then standard installs."""
-    for candidate in (explicit, os.environ.get("BOMI_KICAD_CLI")):
+    """Locate kicad-cli: explicit path, BOMI_KICAD_CLI or kicad_cli config, PATH, then standard installs."""
+    from .config import get_config
+
+    for candidate in (explicit, get_config("kicad_cli")):
         if candidate:
             return candidate if Path(candidate).exists() else None
     found = shutil.which("kicad-cli")

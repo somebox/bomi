@@ -32,6 +32,18 @@ def _escape_md_cell(text: str) -> str:
     return text.replace("|", "\\|")
 
 
+# Short JLC type labels for narrow tables.
+_SHORT_TYPE = {"Basic": "Basic", "Preferred": "Pref", "Extended": "Ext"}
+
+
+def _short_type(part: Part | None) -> str:
+    return _SHORT_TYPE.get(part.jlc_type, part.library_type) if part else "-"
+
+
+def _fetched(part: Part | None) -> str | None:
+    return part.fetched_at.isoformat() if part and part.fetched_at else None
+
+
 def format_parts(parts: list[Part], fmt: str = "table", command: str = "") -> str:
     """Format a list of parts for output."""
     if fmt == "json":
@@ -90,8 +102,10 @@ def _part_to_dict(part: Part) -> dict:
         "stock": part.stock,
         "library_type": part.library_type,
         "preferred": part.preferred,
+        "type": part.jlc_type,
         "datasheet_url": part.datasheet_url,
         "jlcpcb_url": part.jlcpcb_url,
+        "fetched_at": _fetched(part),
     }
     if part.prices:
         d["prices"] = [
@@ -121,12 +135,9 @@ def _format_table(parts: list[Part]) -> str:
     rows = []
     for p in parts:
         price = f"${p.prices[0].unit_price:.4f}" if p.prices else "-"
-        lib = "Basic" if p.library_type == "base" else "Ext"
-        if p.preferred:
-            lib += "*"
         rows.append([
             p.lcsc_code, p.mfr_part[:30], p.manufacturer[:15],
-            p.package, p.stock, price, lib,
+            p.package, p.stock, price, _short_type(p),
         ])
     headers = ["LCSC", "MFR Part", "Manufacturer", "Package", "Stock", "Price", "Type"]
     return tabulate(rows, headers=headers, tablefmt="simple")
@@ -142,10 +153,13 @@ def _format_detail_table(part: Part) -> str:
         f"{'Subcategory:':<20} {part.subcategory}",
         f"{'Description:':<20} {part.description}",
         f"{'Stock:':<20} {part.stock:,}",
+        f"{'Type:':<20} {part.jlc_type or 'N/A'}",
         f"{'Library Type:':<20} {part.library_type}",
         f"{'Preferred:':<20} {'Yes' if part.preferred else 'No'}",
         f"{'Datasheet:':<20} {part.datasheet_url or 'N/A'}",
         f"{'JLCPCB URL:':<20} {part.jlcpcb_url or 'N/A'}",
+        f"{'Fetched:':<20} "
+        + (part.fetched_at.strftime("%Y-%m-%d %H:%M %Z").strip() if part.fetched_at else "N/A"),
     ]
 
     if part.prices:
@@ -189,7 +203,7 @@ def _format_compare_table(parts: list[Part]) -> str:
             f"${p.prices[0].unit_price:.4f}" if p.prices else "-"
             for p in parts
         ],
-        ["Type"] + [p.library_type for p in parts],
+        ["Type"] + [p.jlc_type or p.library_type for p in parts],
     ]
 
     for attr_name in all_attrs:
@@ -209,13 +223,13 @@ def _format_csv(parts: list[Part]) -> str:
     writer = csv.writer(output)
     writer.writerow([
         "lcsc_code", "mfr_part", "manufacturer", "package",
-        "stock", "price_qty1", "library_type", "preferred", "description",
+        "stock", "price_qty1", "library_type", "preferred", "description", "type",
     ])
     for p in parts:
         price = p.prices[0].unit_price if p.prices else ""
         writer.writerow([
             p.lcsc_code, p.mfr_part, p.manufacturer, p.package,
-            p.stock, price, p.library_type, p.preferred, p.description,
+            p.stock, price, p.library_type, p.preferred, p.description, p.jlc_type,
         ])
     return output.getvalue()
 
@@ -228,9 +242,6 @@ def _format_markdown(parts: list[Part]) -> str:
     lines.append("| " + " | ".join(["---"] * len(headers)) + " |")
     for p in parts:
         price = f"${p.prices[0].unit_price:.4f}" if p.prices else ""
-        lib = "Basic" if p.library_type == "base" else "Ext"
-        if p.preferred:
-            lib += "*"
         lines.append("| " + " | ".join([
             p.lcsc_code,
             p.mfr_part,
@@ -238,7 +249,7 @@ def _format_markdown(parts: list[Part]) -> str:
             p.package,
             f"{p.stock:,}",
             price,
-            lib,
+            p.jlc_type or p.library_type,
         ]) + " |")
     return "\n".join(lines)
 
@@ -265,7 +276,7 @@ def _format_compare_markdown(parts: list[Part]) -> str:
             f"${p.prices[0].unit_price:.4f}" if p.prices else "-"
             for p in parts
         ],
-        ["Type"] + [p.library_type for p in parts],
+        ["Type"] + [p.jlc_type or p.library_type for p in parts],
     ]
     for attr_name in all_attrs:
         values = []
@@ -306,12 +317,15 @@ def _group_bom_entries(bom_entries: list[dict]) -> list[dict]:
     groups: OrderedDict[str, dict] = OrderedDict()
     for entry in bom_entries:
         key = entry["lcsc"] or entry["ref"]
+        value = entry.get("value", "")
         if key in groups:
             g = groups[key]
             g["refs"].append(entry["ref"])
             g["total_qty"] += entry["quantity"]
             if entry["notes"] and entry["notes"] not in g["all_notes"]:
                 g["all_notes"].append(entry["notes"])
+            if value and value not in g["values"]:
+                g["values"].append(value)
             g["warnings"].extend(entry["warnings"])
         else:
             groups[key] = {
@@ -321,6 +335,7 @@ def _group_bom_entries(bom_entries: list[dict]) -> list[dict]:
                 "part": entry["part"],
                 "notes": entry["notes"],
                 "all_notes": [entry["notes"]] if entry["notes"] else [],
+                "values": [value] if value else [],
                 "warnings": list(entry["warnings"]),
             }
 
@@ -332,24 +347,34 @@ def _group_bom_entries(bom_entries: list[dict]) -> list[dict]:
 
 
 def format_bom_json(bom_entries: list[dict], command_name: str) -> str:
+    """BOM rows under "data" (not "results", which other commands use; kept for scripts)."""
     rows = []
     for entry in bom_entries:
         row = {
             "ref": entry["ref"],
             "lcsc": entry["lcsc"],
             "quantity": entry["quantity"],
+            "value": entry.get("value", ""),
             "notes": entry["notes"],
             "warnings": entry["warnings"],
         }
         part = entry["part"]
         if part:
+            row["mfr_part"] = part.mfr_part
+            row["manufacturer"] = part.manufacturer
             row["description"] = part.description
             row["package"] = part.package
+            row["type"] = part.jlc_type
             row["stock"] = part.stock
             row["price"] = part.prices[0].unit_price if part.prices else None
+            row["prices"] = [
+                {"qty_from": p.qty_from, "qty_to": p.qty_to, "unit_price": p.unit_price}
+                for p in part.prices
+            ]
+            row["fetched_at"] = _fetched(part)
         rows.append(row)
     return json.dumps(
-        {"status": "ok", "command": command_name, "data": rows},
+        {"status": "ok", "command": command_name, "count": len(rows), "data": rows},
         indent=2,
     )
 
@@ -358,9 +383,9 @@ def format_bom_csv(bom_entries: list[dict]) -> str:
     buf = io.StringIO()
     writer = csv.writer(buf)
     writer.writerow([
-        "Ref", "LCSC", "Qty", "Part", "Manufacturer", "Package",
+        "Ref", "LCSC", "Qty", "Value", "Part", "Manufacturer", "Package",
         "Description", "Price", "Stock", "Type", "Notes",
-        "Datasheet", "JLCPCB URL",
+        "Datasheet", "JLCPCB URL", "Fetched",
     ])
     for entry in bom_entries:
         part = entry["part"]
@@ -368,16 +393,18 @@ def format_bom_csv(bom_entries: list[dict]) -> str:
             entry["ref"],
             entry["lcsc"] or "TBD",
             entry["quantity"],
+            entry.get("value", ""),
             part.mfr_part if part else "",
             part.manufacturer if part else "",
             part.package if part else "",
             part.description if part else "",
             f"{part.prices[0].unit_price:.4f}" if part and part.prices else "",
             part.stock if part else "",
-            part.library_type if part else "",
+            part.jlc_type if part else "",
             entry["notes"],
             part.datasheet_url or "" if part else "",
             part.jlcpcb_url or "" if part else "",
+            _fetched(part) or "",
         ])
     return buf.getvalue().rstrip()
 
@@ -400,11 +427,19 @@ def format_bom_markdown(project: Project, bom_entries: list[dict]) -> str:
         f"**{len(bom_entries)} line items ({len(groups)} unique parts), "
         f"~${total_cost:.2f} estimated (qty 1)**"
     )
+    type_counts = {"Basic": 0, "Preferred": 0, "Extended": 0}
+    for g in groups:
+        if g["part"] and g["part"].jlc_type in type_counts:
+            type_counts[g["part"].jlc_type] += 1
+    lines.append("")
+    lines.append(", ".join(f"{n} {t}" for t, n in type_counts.items()) + " parts")
     lines.append("")
 
     lines.append("## BOM")
     lines.append("")
-    headers = ["Ref", "Qty", "LCSC", "Package", "Note", "Stock", "Price"]
+    show_value = any(g["values"] for g in groups)
+    headers = ["Ref", "Qty", "LCSC"] + (["Value"] if show_value else [])
+    headers += ["Package", "Type", "Note", "Stock", "Price"]
     lines.append("| " + " | ".join(headers) + " |")
     lines.append("| " + " | ".join(["---"] * len(headers)) + " |")
 
@@ -415,15 +450,11 @@ def format_bom_markdown(project: Project, bom_entries: list[dict]) -> str:
         price = f"${part.prices[0].unit_price:.4f}" if part and part.prices else ""
         stock = _humanize_stock(part.stock) if part else ""
         note = g["notes"]
-        lines.append("| " + " | ".join([
-            f"[{g['ref_label']}](#{anchor})",
-            str(g["total_qty"]),
-            (g["lcsc"] or "TBD"),
-            pkg,
-            note,
-            stock,
-            price,
-        ]) + " |")
+        cells = [f"[{g['ref_label']}](#{anchor})", str(g["total_qty"]), g["lcsc"] or "TBD"]
+        if show_value:
+            cells.append(_escape_md_cell(" / ".join(g["values"])))
+        cells += [pkg, part.jlc_type if part else "", _escape_md_cell(note), stock, price]
+        lines.append("| " + " | ".join(cells) + " |")
 
     lines.append("")
     lines.append("## Details")
@@ -441,6 +472,8 @@ def format_bom_markdown(project: Project, bom_entries: list[dict]) -> str:
 
         if not part:
             lines.append("**Status:** TBD — no part selected")
+            if g["values"]:
+                lines.append(f"**Value:** {' / '.join(g['values'])}")
             if g["notes"]:
                 lines.append(f"**Notes:** {g['notes']}")
             continue
@@ -452,15 +485,17 @@ def format_bom_markdown(project: Project, bom_entries: list[dict]) -> str:
         lines.append(f"| **LCSC** | {g['lcsc']} |")
         lines.append(f"| **Manufacturer** | {part.manufacturer} |")
         lines.append(f"| **Package** | {part.package} |")
-        lib_label = "Basic (no extra fee)" if part.library_type == "base" else "Extended"
-        lines.append(f"| **Type** | {lib_label} |")
+        lines.append(f"| **Type** | {part.jlc_type or part.library_type} |")
         lines.append(f"| **Quantity** | {g['total_qty']} |")
+        if g["values"]:
+            lines.append(f"| **Value** | {_escape_md_cell(' / '.join(g['values']))} |")
         lines.append(f"| **Description** | {part.description} |")
 
         for note in g["all_notes"]:
             lines.append(f"| **Notes** | {note} |")
 
-        lines.append(f"| **Stock** | {part.stock:,} |")
+        fetched = f" (as of {part.fetched_at.strftime('%Y-%m-%d')})" if part.fetched_at else ""
+        lines.append(f"| **Stock** | {part.stock:,}{fetched} |")
         if part.prices:
             price_str = ", ".join(
                 f"${p.unit_price:.4f} (≥{p.qty_from})"
@@ -481,7 +516,11 @@ def format_bom_markdown(project: Project, bom_entries: list[dict]) -> str:
 
 
 def format_bom_table(bom_entries: list[dict]) -> tuple[str, list[tuple[str, str]]]:
-    """Return tabulate text and (ref, warning) pairs for stderr."""
+    """Return tabulate text and (ref, warning) pairs for stderr.
+
+    The Value column appears only when some entry has a value (set by import kicad).
+    """
+    show_value = any(e.get("value") for e in bom_entries)
     rows = []
     for entry in bom_entries:
         part = entry["part"]
@@ -489,21 +528,19 @@ def format_bom_table(bom_entries: list[dict]) -> tuple[str, list[tuple[str, str]
         stock = f"{part.stock:,}" if part else "-"
         warn = " ⚠" if entry["warnings"] else ""
         notes = entry["notes"]
-        if len(notes) > 40:
-            notes = notes[:39] + "…"
-        rows.append([
-            entry["ref"],
-            entry["lcsc"] or "TBD",
-            entry["quantity"],
-            notes or "-",
-            part.package if part else "-",
-            price,
-            stock + warn,
-        ])
-    text = tabulate(
-        rows,
-        headers=["Ref", "LCSC", "Qty", "Notes", "Pkg", "Price", "Stock"],
-    )
+        if len(notes) > 32:
+            notes = notes[:31] + "…"
+        value = entry.get("value", "")
+        if len(value) > 16:
+            value = value[:15] + "…"
+        row = [entry["ref"], entry["lcsc"] or "TBD", entry["quantity"]]
+        if show_value:
+            row.append(value or "-")
+        row += [notes or "-", part.package if part else "-", _short_type(part), price, stock + warn]
+        rows.append(row)
+    headers = ["Ref", "LCSC", "Qty"] + (["Value"] if show_value else [])
+    headers += ["Notes", "Pkg", "Type", "Price", "Stock"]
+    text = tabulate(rows, headers=headers)
     warn_lines: list[tuple[str, str]] = []
     for entry in bom_entries:
         if entry["warnings"]:

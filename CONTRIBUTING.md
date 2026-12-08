@@ -20,17 +20,21 @@ Open an issue before starting work on any significant change. This avoids wasted
 - Large PRs without an associated issue may be closed or left unreviewed
 - All tests must pass before a PR will be considered
 - CI runs against Python 3.11 and 3.12 — make sure your changes work on both
-- PRs that affect CLI behavior, data schema, or architecture should update the relevant docs in `docs/`
+- PRs that affect CLI behavior, data schema, or architecture should update the relevant docs in `docs/` and the matching site pages
+- A change that users or agents would notice gets a line under `## [Unreleased]` in [CHANGELOG.md](CHANGELOG.md), in the same PR
 
 ### What counts as "affecting docs"
 
+`site/guide.html` and `site/examples.html` are hand-written HTML versions of `docs/bomi-guide.md` and `docs/examples.md`; nothing generates them, so change each pair together.
+
 | Change | Docs to update |
 |--------|----------------|
-| New or changed CLI commands or output | `docs/bomi-guide.md`, `docs/examples.md` |
-| Changes to part fetching, search, or caching | `docs/bomi-guide.md` |
-| Schema changes (project.yaml, parts.db structure) | `docs/sqlite-database-guide.md` |
+| New or changed CLI commands or output | `docs/bomi-guide.md` + `site/guide.html`, `docs/examples.md` + `site/examples.html`, the README command tables |
+| Changes to part fetching, search, or caching | `docs/bomi-guide.md` + `site/guide.html` |
+| Schema changes (project.yaml, parts.db structure) | `docs/sqlite-database-guide.md`, and the project.yaml section of `docs/bomi-guide.md` + `site/guide.html` |
 | API or internal architecture changes | `docs/bomi-api-internals.md` |
-| New usage examples | `docs/examples.md` |
+| New usage examples | `docs/examples.md` + `site/examples.html` |
+| Anything pcb-kit relies on (commands, flags, JSON fields) | the "Using bomi with pcb-kit" section of the README, and pcb-kit's `bom-cost` skill |
 
 ## Tests
 

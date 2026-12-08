@@ -1,0 +1,52 @@
+name: Release
+
+# On a pushed vX.Y.Z tag: check the tag matches pyproject.toml's version and CHANGELOG.md has a section for it,
+# then publish a GitHub release titled "bomi X.Y.Z" with that section as its notes. Nothing is built: users
+# install from the tag with `uv tool install git+https://github.com/somebox/bomi.git@vX.Y.Z`.
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # create the release
+    steps:
+      - uses: actions/checkout@v4
+
+      # The tag name reaches the shell only through the environment, and anything but vX.Y.Z is refused
+      # before it is used.
+      - name: Check version and extract release notes
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Tag '$TAG' is not vX.Y.Z"; exit 1
+          fi
+          VERSION="${TAG#v}"
+          PYPROJECT=$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml | head -1)
+          if [ "$PYPROJECT" != "$VERSION" ]; then
+            echo "::error::Tag $TAG does not match pyproject.toml version $PYPROJECT"; exit 1
+          fi
+          awk -v v="$VERSION" '
+            index($0, "## [" v "]") == 1 { found = 1; next }
+            found && /^## \[/ { exit }
+            found && /^\[[^]]+\]: / { exit }
+            found { print }
+          ' CHANGELOG.md > notes.md
+          if ! grep -q '[^[:space:]]' notes.md; then
+            echo "::error::CHANGELOG.md has no section for $VERSION"; exit 1
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release create "$TAG" --verify-tag --title "bomi $VERSION" --notes-file notes.md

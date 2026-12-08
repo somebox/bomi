@@ -29,7 +29,7 @@ One row per cached LCSC part.
 | `subcategory` | TEXT | Subcategory |
 | `description` | TEXT | Human-readable description |
 | `stock` | INTEGER | Last cached stock count |
-| `library_type` | TEXT | JLCPCB library type such as `base` or `expand` |
+| `library_type` | TEXT | JLCPCB library type: `base` or `expand`. bomi shows `base` as Basic, `expand` with `preferred = 1` as Preferred, and other `expand` parts as Extended |
 | `preferred` | INTEGER | Stored as `0` or `1` |
 | `datasheet_url` | TEXT | Datasheet URL if present |
 | `jlcpcb_url` | TEXT | JLCPCB part page URL if present |

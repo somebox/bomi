@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Examples — bomi</title>
-  <meta name="description" content="Command examples for bomi: sync, search, query, filters, BOM, datasheets.">
+  <meta name="description" content="Command examples for bomi: sync, search, query, filters, BOM, KiCad import, datasheets.">
   <link rel="stylesheet" href="assets/style.css">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github.min.css">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/asciinema-player@3.10.0/dist/bundle/asciinema-player.css">
@@ -18,7 +18,23 @@
     <li><a href="guide.html">Agent Guide</a></li>
     <li><a href="examples.html" class="active">Examples</a></li>
   </ul>
-  <a class="nav-github" href="https://github.com/somebox/bomi" target="_blank">GitHub ↗</a>
+  <div class="nav-actions">
+    <a class="nav-button nav-agent-guide" href="https://raw.githubusercontent.com/somebox/bomi/refs/heads/master/docs/bomi-guide.md" target="_blank" rel="noopener">
+      <svg class="nav-button-icon" viewBox="0 0 16 16" aria-hidden="true">
+        <path d="M5.5 3.1V1.8m5 1.3V1.8M4.6 4.4h6.8A2.1 2.1 0 0 1 13.5 6.5v3.2a2.1 2.1 0 0 1-2.1 2.1H10l-1.5 1.8-1.5-1.8H4.6a2.1 2.1 0 0 1-2.1-2.1V6.5a2.1 2.1 0 0 1 2.1-2.1Z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+        <circle cx="6.2" cy="7.7" r=".8" fill="currentColor"/>
+        <circle cx="9.8" cy="7.7" r=".8" fill="currentColor"/>
+        <path d="M6.2 10c.45.45 1.03.68 1.8.68S9.35 10.45 9.8 10" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>
+      </svg>
+      <span>AI Agent Guide</span>
+    </a>
+    <a class="nav-button nav-github" href="https://github.com/somebox/bomi" target="_blank" rel="noopener">
+      <svg class="nav-button-icon" viewBox="0 0 16 16" aria-hidden="true">
+        <path d="M8 1.58a6.42 6.42 0 0 0-2.03 12.51c.32.06.44-.14.44-.31v-1.1c-1.8.39-2.18-.76-2.18-.76-.3-.74-.72-.94-.72-.94-.59-.4.04-.39.04-.39.65.05.99.67.99.67.58.98 1.52.7 1.89.54.06-.43.23-.7.41-.86-1.44-.16-2.95-.72-2.95-3.2 0-.71.25-1.29.67-1.75-.07-.16-.29-.82.06-1.71 0 0 .54-.17 1.77.67A6.2 6.2 0 0 1 8 4.68c.55 0 1.1.07 1.62.2 1.23-.84 1.77-.67 1.77-.67.35.89.13 1.55.06 1.71.42.46.67 1.04.67 1.75 0 2.49-1.51 3.03-2.96 3.2.23.2.44.58.44 1.17v1.74c0 .17.12.37.45.31A6.42 6.42 0 0 0 8 1.58Z" fill="currentColor"/>
+      </svg>
+      <span>GitHub</span>
+    </a>
+  </div>
 </nav>
 
 <main>
@@ -35,6 +51,7 @@
         <li><a href="#inspect">Fetch, info, compare</a></li>
         <li><a href="#datasheets">Datasheets &amp; analysis</a></li>
         <li><a href="#project">Project &amp; BOM</a></li>
+        <li><a href="#kicad">KiCad import</a></li>
         <li><a href="#db">Database</a></li>
       </ul>
     </nav>
@@ -85,7 +102,7 @@
 
       <div class="example-item">
         <pre class="cmd"><code class="language-bash">bomi search "10k 0402 resistor"</code></pre>
-        <p class="ex"><strong>Default</strong> live keyword search; results are cached locally.</p>
+        <p class="ex"><strong>Default</strong> live keyword search; results are cached locally. The <code>Type</code> column is the JLC assembly class: <code>Basic</code>, <code>Pref</code> (Preferred Extended) or <code>Ext</code>.</p>
       </div>
       <div class="example-item">
         <pre class="cmd"><code class="language-bash">bomi search "10k" --category "Chip Resistor - Surface Mount"</code></pre>
@@ -123,7 +140,7 @@
         <p class="ex"><strong>Numeric</strong> parametric filter on normalized attributes.</p>
       </div>
       <div class="example-item">
-        <pre class="cmd"><code class="language-bash">bomi search "0402 capacitor" --attr "Voltage Rated >= 25"</code></pre>
+        <pre class="cmd"><code class="language-bash">bomi search "100nF 0402" --attr "Voltage Rating >= 25"</code></pre>
         <p class="ex">Another numeric example (name must match the catalog attribute label).</p>
       </div>
       <div class="example-item">
@@ -145,7 +162,8 @@
 
       <h2 id="formats">Output formats</h2>
       <p class="doc-section-intro">
-        Most research commands accept <code>--format table|json|csv|markdown</code>. Agents often want JSON.
+        Most research commands and <code>list</code> accept <code>--format table|json|csv|markdown</code>;
+        <code>status</code> and <code>import kicad</code> accept <code>table|json</code>. Agents often want JSON.
       </p>
 
       <div class="example-item">
@@ -170,20 +188,37 @@
 
       <div class="example-item">
         <pre class="cmd"><code class="language-bash">bomi list --format json</code></pre>
-        <p class="ex"><strong>BOM JSON</strong> uses <code>"data"</code>, not <code>"results"</code> — important for parsers. Same for <code>bom --format json</code>.</p>
+        <p class="ex"><strong>BOM JSON</strong> puts its rows under <code>"data"</code>, not <code>"results"</code> — important for parsers. <code>bom --format json</code> gives the same shape with <code>"command": "bom"</code>. The part fields, from <code>mfr_part</code> to <code>fetched_at</code>, are present when the part is in the local cache.</p>
         <div class="out-label">Shape (truncated)</div>
         <pre class="json-out"><code class="language-json">{
   "status": "ok",
-  "command": "bom",
+  "command": "list",
+  "count": 1,
   "data": [
     {
-      "ref": "R1",
+      "ref": "R1-R2",
       "lcsc": "C8287",
       "quantity": 2,
-      "warnings": []
+      "value": "10k",
+      "notes": "pull-ups",
+      "warnings": [],
+      "mfr_part": "RC0402FR-0710KL",
+      "manufacturer": "YAGEO",
+      "description": "10kΩ ±1% 1/16W 0402 Chip Resistor",
+      "package": "0402",
+      "type": "Basic",
+      "stock": 500000,
+      "price": 0.0037,
+      "prices": [{"qty_from": 1, "qty_to": 9, "unit_price": 0.0037}],
+      "fetched_at": "2026-12-08T10:12:44+00:00"
     }
   ]
 }</code></pre>
+      </div>
+
+      <div class="example-item">
+        <pre class="cmd"><code class="language-bash">bomi status --format json</code></pre>
+        <p class="ex"><strong>Project summary as JSON</strong>: the project name, selection and component counts, unique parts by type (<code>basic</code>, <code>preferred</code>, <code>extended</code>), the qty-1 cost estimate for one board, the oldest and newest fetch dates, and the warnings.</p>
       </div>
 
       <div class="example-item">
@@ -209,6 +244,10 @@
         <p class="ex">Restricts to cached rows whose <code>category</code> field contains the string.</p>
       </div>
       <div class="example-item">
+        <pre class="cmd"><code class="language-bash">bomi query --category "MLCC" --attr "Capacitance >= 100n"</code></pre>
+        <p class="ex">Category substring plus an attribute filter, offline.</p>
+      </div>
+      <div class="example-item">
         <pre class="cmd"><code class="language-bash">bomi query --attr "Resistance >= 1k" --attr "Resistance <= 100k" --basic-only</code></pre>
         <p class="ex">Brackets a resistance window on cached attributes; basic parts only.</p>
       </div>
@@ -228,16 +267,20 @@
         <p class="ex"><strong>Batch</strong> fetch by listing multiple codes.</p>
       </div>
       <div class="example-item">
+        <pre class="cmd"><code class="language-bash">bomi fetch --all --force</code></pre>
+        <p class="ex"><strong>Bulk</strong> refresh of all selected LCSC parts in the active project.</p>
+      </div>
+      <div class="example-item">
         <pre class="cmd"><code class="language-bash">bomi info C8287</code></pre>
-        <p class="ex">Long-form view: attributes, pricing tiers, datasheet URL, JLCPCB link.</p>
+        <p class="ex">Long-form view: JLC type (Basic, Preferred or Extended), attributes, pricing tiers, datasheet URL, JLCPCB link, and when the data was fetched. A part not in the cache yet is fetched first.</p>
       </div>
       <div class="example-item">
         <pre class="cmd"><code class="language-bash">bomi info R1</code></pre>
-        <p class="ex">When run inside a project, resolves designator <code>R1</code> to an LCSC from <code>project.yaml</code>.</p>
+        <p class="ex">When run inside a project, resolves designator <code>R1</code> to an LCSC from <code>project.yaml</code>, also when <code>R1</code> is inside a range entry.</p>
       </div>
       <div class="example-item">
         <pre class="cmd"><code class="language-bash">bomi compare C8287 C25900</code></pre>
-        <p class="ex">Side-by-side table of fields and union of attribute names.</p>
+        <p class="ex">Side-by-side table of fields (including the JLC type) and union of attribute names. Parts not cached yet are fetched first.</p>
       </div>
 
       <div class="player-block">
@@ -255,16 +298,12 @@
       </p>
 
       <div class="example-item">
-        <pre class="cmd"><code class="language-bash">bomi fetch C347356</code></pre>
-        <p class="ex">Ensure the part (and datasheet URL) is cached before analysis.</p>
-      </div>
-      <div class="example-item">
         <pre class="cmd"><code class="language-bash">bomi analyze C347356</code></pre>
-        <p class="ex">Default prompt returns markdown: key specs, pins, application hints, limits.</p>
+        <p class="ex">Default prompt returns markdown: key specs, pin descriptions, application circuit values, design notes. The part is fetched first if it is not cached.</p>
       </div>
       <div class="example-item">
         <pre class="cmd"><code class="language-bash">bomi analyze C347356 --prompt "What is the sense resistor formula for 350mA output?"</code></pre>
-        <p class="ex"><strong>Targeted</strong> question when the default overview is not enough.</p>
+        <p class="ex"><strong>Targeted</strong> question: pass <code>--prompt</code> only when you need something specific.</p>
       </div>
       <div class="example-item">
         <pre class="cmd"><code class="language-bash">bomi analyze C347356 --model "anthropic/claude-sonnet-4.6"</code></pre>
@@ -276,7 +315,11 @@
       </div>
       <div class="example-item">
         <pre class="cmd"><code class="language-bash">bomi datasheet C347356 --pdf --summary -o docs/datasheets/</code></pre>
-        <p class="ex">Writes <code>.pdf</code> and a <code>.md</code> summary next to it via OpenRouter.</p>
+        <p class="ex">Writes <code>.pdf</code> and a <code>.md</code> summary next to it via OpenRouter (useful as agent context).</p>
+      </div>
+      <div class="example-item">
+        <pre class="cmd"><code class="language-bash">bomi datasheet --all --pdf --summary --force -o docs/datasheets/</code></pre>
+        <p class="ex"><strong>Bulk</strong> refresh for all selected project parts. Exits with status 1 if any part could not be downloaded or summarized.</p>
       </div>
 
       <div class="analysis-card">
@@ -415,7 +458,7 @@ Use inductors with saturation current rated at 1.3–1.5× I_OUT.
       </div>
       <div class="example-item">
         <pre class="cmd"><code class="language-bash">bomi init --name "my-board" --description "Motor driver board"</code></pre>
-        <p class="ex">Writes <code>.bomi/project.yaml</code> and can append datasheet lines to <code>.gitignore</code>.</p>
+        <p class="ex">Writes <code>.bomi/project.yaml</code> and adds a datasheet PDF rule to the <code>.gitignore</code> at the root of the git repository. Without <code>--name</code>, the folder's name is used; <code>--datasheet-dir</code> sets where <code>bomi datasheet</code> writes for this project.</p>
       </div>
       <div class="example-item">
         <pre class="cmd"><code class="language-bash">bomi search "100nF 0402 X7R"</code></pre>
@@ -426,32 +469,48 @@ Use inductors with saturation current rated at 1.3–1.5× I_OUT.
         <p class="ex">Pin exact LCSC data in the cache.</p>
       </div>
       <div class="example-item">
-        <pre class="cmd"><code class="language-bash">bomi select C1525 --ref C1 --qty 1 --notes "Bypass cap"</code></pre>
-        <p class="ex">Adds a BOM line; fetches automatically if the part is missing.</p>
+        <pre class="cmd"><code class="language-bash">bomi info C1525</code></pre>
+        <p class="ex">Check stock, price breaks and JLC type before choosing.</p>
+      </div>
+      <div class="example-item">
+        <pre class="cmd"><code class="language-bash">bomi select C1525 --ref C1-C2 --qty 2 --notes "Bypass caps"</code></pre>
+        <p class="ex">Adds a BOM line for a <strong>range</strong> of identical parts; <code>--qty</code> must equal the number of refs in it. Fetches the part automatically if it is missing.</p>
+      </div>
+      <div class="example-item">
+        <pre class="cmd"><code class="language-bash">bomi select C347356 --ref U2 --qty 1 --notes "LED driver, constant current"</code></pre>
+        <p class="ex">A single designator.</p>
+      </div>
+      <div class="example-item">
+        <pre class="cmd"><code class="language-bash">bomi info C2</code></pre>
+        <p class="ex">Looks up a designator, also one inside a range: <code>C2</code> finds the entry <code>C1-C2</code>.</p>
       </div>
       <div class="example-item">
         <pre class="cmd"><code class="language-bash">bomi list</code></pre>
-        <p class="ex">Table of refs with package, price, stock; warnings for low stock or missing cache.</p>
+        <p class="ex">Table of refs with value, notes, package, JLC type, price and stock; warnings for low stock (below <code>low_stock_threshold</code>, or below the quantity on the board), missing cache, or TBD parts.</p>
       </div>
       <div class="example-item">
         <pre class="cmd"><code class="language-bash">bomi list --check</code></pre>
-        <p class="ex">Refreshes each selected LCSC from the live API, then re-displays.</p>
+        <p class="ex">Refreshes each selected LCSC from the live API, then re-displays. Flags parts JLCPCB no longer returns, with the date of the cached data.</p>
+      </div>
+      <div class="example-item">
+        <pre class="cmd"><code class="language-bash">bomi list --format csv</code></pre>
+        <p class="ex">Spreadsheet export, with <code>Value</code>, <code>Type</code> and <code>Fetched</code> columns.</p>
       </div>
       <div class="example-item">
         <pre class="cmd"><code class="language-bash">bomi list --format markdown</code></pre>
-        <p class="ex">Export a rich markdown BOM (grouped line items, detail tables).</p>
+        <p class="ex">Export a rich markdown BOM (grouped line items with Value and Type columns, parts counted by type, detail tables).</p>
       </div>
       <div class="example-item">
         <pre class="cmd"><code class="language-bash">bomi status</code></pre>
-        <p class="ex">Text summary: cost roll-up at qty-1 pricing and consolidated warnings.</p>
+        <p class="ex">Text summary: unique parts by JLC type, cost roll-up at qty-1 pricing for one board, when the part data was fetched, and consolidated warnings. <code>--format json</code> gives the same as JSON.</p>
       </div>
       <div class="example-item">
-        <pre class="cmd"><code class="language-bash">bomi relabel R1 R3</code></pre>
-        <p class="ex">Renames a designator in <code>project.yaml</code> with overlap checks.</p>
+        <pre class="cmd"><code class="language-bash">bomi relabel U2 U1</code></pre>
+        <p class="ex">Renames the entry <code>U2</code> to <code>U1</code> in <code>project.yaml</code> with overlap checks.</p>
       </div>
       <div class="example-item">
-        <pre class="cmd"><code class="language-bash">bomi deselect C2</code></pre>
-        <p class="ex">Removes the selection with ref <code>C2</code>.</p>
+        <pre class="cmd"><code class="language-bash">bomi deselect C1-C2</code></pre>
+        <p class="ex">Removes the entry <code>C1-C2</code>. <code>deselect</code> and <code>relabel</code> act on whole entries; given <code>C2</code>, they name the entry to use instead.</p>
       </div>
       <div class="example-item">
         <pre class="cmd"><code class="language-bash">bomi --project ~/Projects/my-board list</code></pre>
@@ -475,6 +534,68 @@ Use inductors with saturation current rated at 1.3–1.5× I_OUT.
         <div class="ap-wrapper" id="player-refine"></div>
       </div>
 
+      <h2 id="kicad">KiCad import</h2>
+      <p class="doc-section-intro">
+        <code>import kicad</code> reads LCSC numbers from KiCad symbol fields and merges them into the project BOM, so it needs
+        <code>.bomi/project.yaml</code> like the commands above; if none is found from the current directory, it looks in the source file's
+        folder and its parents. Schematics and projects are exported with <code>kicad-cli</code> (KiCad 7+);
+        a BOM CSV exported from KiCad works without KiCad installed.
+      </p>
+
+      <div class="example-item">
+        <pre class="cmd"><code class="language-bash">bomi import kicad hardware/board.kicad_pro --dry-run</code></pre>
+        <p class="ex"><strong>Preview</strong> what a KiCad project would add to the BOM; nothing is written.</p>
+      </div>
+      <div class="example-item">
+        <pre class="cmd"><code class="language-bash">bomi import kicad hardware/board.kicad_sch</code></pre>
+        <p class="ex">Imports from the root schematic.</p>
+      </div>
+      <div class="example-item">
+        <pre class="cmd"><code class="language-bash">bomi import kicad hardware/bom.csv</code></pre>
+        <p class="ex">Imports from a BOM CSV exported by KiCad.</p>
+      </div>
+      <div class="example-item">
+        <pre class="cmd"><code class="language-bash">bomi import kicad hardware/board.kicad_pro --field "JLC_PN"</code></pre>
+        <p class="ex">The LCSC number lives in a differently named field. Without <code>--field</code>, bomi looks for <code>LCSC</code>, <code>LCSC Part #</code>, <code>JLCPCB Part #</code> and similar names.</p>
+      </div>
+      <div class="example-item">
+        <pre class="cmd"><code class="language-bash">bomi import kicad hardware/board.kicad_pro --replace --include-missing</code></pre>
+        <p class="ex">Makes the BOM <strong>exactly match KiCad</strong> (entries KiCad no longer has are removed), and tracks parts that have no LCSC number yet as TBD entries.</p>
+      </div>
+      <div class="example-item">
+        <pre class="cmd"><code class="language-bash">bomi import kicad boards/main/main.kicad_sch --replace</code></pre>
+        <p class="ex">From a <strong>repository root</strong>, for a board whose project is in <code>boards/main/</code>: bomi finds the project from the schematic's folder.</p>
+      </div>
+      <div class="example-item">
+        <pre class="cmd"><code class="language-bash">bomi import kicad hardware/board.kicad_pro --dry-run --format json</code></pre>
+        <p class="ex"><strong>Machine-readable</strong> change report: added, updated, unchanged, conflicts, changed values, notes to check, and parts with no LCSC number.</p>
+      </div>
+      <div class="example-item">
+        <pre class="cmd"><code class="language-bash">bomi import kicad hardware/char-module.kicad_pro</code></pre>
+        <p class="ex">Parts that share an LCSC number become one entry per contiguous reference range. Re-running updates only what changed.</p>
+        <div class="out-label">Example summary</div>
+        <pre class="out"><code class="nohighlight">Read 440 component(s) from char-module.kicad_pro (LCSC field: LCSC)
+  Added:      29
+    + D1-D384      C965791    x384  XL-1005UOC
+    + J101-J102    C378994    x2  BUS_IN / BUS_OUT
+    + R211-R218    C25744     x8  10k
+    ...
+  Updated:    0
+  Unchanged:  0
+  No LCSC:    P101-P102  (use --include-missing to track as TBD)
+Wrote .bomi/project.yaml</code></pre>
+      </div>
+
+      <p>
+        Each entry stores the KiCad value as <code>value</code>; re-importing refreshes it and keeps your notes. When a BOM written by
+        bomi 1.0 (value in the notes) is first re-imported, notes that differ from the current KiCad value are listed for checking:
+      </p>
+      <div class="example-item">
+        <div class="out-label">Check notes</div>
+        <pre class="out"><code class="nohighlight">  Check notes: 1  (written before bomi stored the KiCad value separately; they differ from it, so they may hold an old value)
+    ? R9-R20       value '100', notes '33'</code></pre>
+      </div>
+
       <h2 id="db">Database</h2>
 
       <div class="example-item">
@@ -483,7 +604,11 @@ Use inductors with saturation current rated at 1.3–1.5× I_OUT.
       </div>
       <div class="example-item">
         <pre class="cmd"><code class="language-bash">bomi db clear</code></pre>
-        <p class="ex">Destructive reset of the shared cache (prompts for confirmation). Paths: macOS <code>~/Library/Application Support/bomi/parts.db</code>, Linux <code>~/.local/share/bomi/parts.db</code>.</p>
+        <p class="ex">Destructive reset of the shared cache (prompts for confirmation). Paths: macOS <code>~/Library/Application Support/bomi/parts.db</code>, Linux <code>$XDG_DATA_HOME/bomi/parts.db</code> (<code>~/.local/share/bomi/parts.db</code> when <code>XDG_DATA_HOME</code> is unset).</p>
+      </div>
+      <div class="example-item">
+        <pre class="cmd"><code class="language-bash">bomi db clear --yes</code></pre>
+        <p class="ex">Same, without the prompt (for scripts).</p>
       </div>
 
     </div>
@@ -496,7 +621,9 @@ Use inductors with saturation current rated at 1.3–1.5× I_OUT.
     <a href="vibe.html">Getting Started</a>
     <a href="guide.html">Agent Guide</a>
     <a href="examples.html">Examples</a>
+    <a href="presentation/">Demo deck</a>
     <a href="https://github.com/somebox/bomi" target="_blank">GitHub ↗</a>
+    <a href="https://github.com/somebox/pcb-kit" target="_blank" rel="noopener">pcb-kit ↗</a>
   </div>
   <div>bomi v__BUILD_VERSION__ &nbsp;·&nbsp; <a href="https://swiss.social/@somebox" target="_blank">Jeremy Seitz</a> &nbsp;·&nbsp; MIT license &nbsp;·&nbsp; built __BUILD_DATE__</div>
 </footer>

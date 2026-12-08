@@ -18,7 +18,23 @@
     <li><a href="guide.html">Agent Guide</a></li>
     <li><a href="examples.html">Examples</a></li>
   </ul>
-  <a class="nav-github" href="https://github.com/somebox/bomi" target="_blank">GitHub ↗</a>
+  <div class="nav-actions">
+    <a class="nav-button nav-agent-guide" href="https://raw.githubusercontent.com/somebox/bomi/refs/heads/master/docs/bomi-guide.md" target="_blank" rel="noopener">
+      <svg class="nav-button-icon" viewBox="0 0 16 16" aria-hidden="true">
+        <path d="M5.5 3.1V1.8m5 1.3V1.8M4.6 4.4h6.8A2.1 2.1 0 0 1 13.5 6.5v3.2a2.1 2.1 0 0 1-2.1 2.1H10l-1.5 1.8-1.5-1.8H4.6a2.1 2.1 0 0 1-2.1-2.1V6.5a2.1 2.1 0 0 1 2.1-2.1Z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+        <circle cx="6.2" cy="7.7" r=".8" fill="currentColor"/>
+        <circle cx="9.8" cy="7.7" r=".8" fill="currentColor"/>
+        <path d="M6.2 10c.45.45 1.03.68 1.8.68S9.35 10.45 9.8 10" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>
+      </svg>
+      <span>AI Agent Guide</span>
+    </a>
+    <a class="nav-button nav-github" href="https://github.com/somebox/bomi" target="_blank" rel="noopener">
+      <svg class="nav-button-icon" viewBox="0 0 16 16" aria-hidden="true">
+        <path d="M8 1.58a6.42 6.42 0 0 0-2.03 12.51c.32.06.44-.14.44-.31v-1.1c-1.8.39-2.18-.76-2.18-.76-.3-.74-.72-.94-.72-.94-.59-.4.04-.39.04-.39.65.05.99.67.99.67.58.98 1.52.7 1.89.54.06-.43.23-.7.41-.86-1.44-.16-2.95-.72-2.95-3.2 0-.71.25-1.29.67-1.75-.07-.16-.29-.82.06-1.71 0 0 .54-.17 1.77.67A6.2 6.2 0 0 1 8 4.68c.55 0 1.1.07 1.62.2 1.23-.84 1.77-.67 1.77-.67.35.89.13 1.55.06 1.71.42.46.67 1.04.67 1.75 0 2.49-1.51 3.03-2.96 3.2.23.2.44.58.44 1.17v1.74c0 .17.12.37.45.31A6.42 6.42 0 0 0 8 1.58Z" fill="currentColor"/>
+      </svg>
+      <span>GitHub</span>
+    </a>
+  </div>
 </nav>
 
 <main>
@@ -62,15 +78,15 @@
     <li>Python 3.11+ and <a href="https://docs.astral.sh/uv/" target="_blank">uv</a> installed</li>
     <li>A Claude Code, Cursor, Copilot, or other terminal-capable AI agent</li>
     <li>Optional: an <a href="https://openrouter.ai" target="_blank">OpenRouter</a> API key for datasheet analysis</li>
+    <li>Optional: KiCad 7+ (<code>kicad-cli</code>) or a BOM CSV exported from KiCad, to import parts from a schematic</li>
   </ul>
 
   <h3 class="section-heading-tight">Install bomi</h3>
-  <p class="prose-small install-lead">Clone the repo and install the <code>bomi</code> command globally with uv:</p>
-  <pre class="cmd"><code class="language-bash">git clone https://github.com/somebox/bomi
-cd bomi
-uv tool install -e .</code></pre>
+  <p class="prose-small install-lead">Install the current release as the <code>bomi</code> command with uv:</p>
+  <pre class="cmd"><code class="language-bash">uv tool install git+https://github.com/somebox/bomi.git@v__BUILD_VERSION__
+bomi --version</code></pre>
   <p class="fine-print mt-1">
-    Verify it works: <code>bomi --help</code>
+    <code>bomi --version</code> prints the installed version; <code>bomi --help</code> lists the commands.
   </p>
 </section>
 
@@ -95,10 +111,16 @@ git init</code></pre>
       <div class="step-body">
         <h3>Initialize project metadata</h3>
         <p>
-          Creates <code>.bomi/project.yaml</code> and appends datasheet PDF rules to <code>.gitignore</code>.
+          Creates <code>.bomi/project.yaml</code> and adds a datasheet PDF rule to the <code>.gitignore</code> at the root of the git repository.
           This file is the BOM source of truth — commit it with every change.
         </p>
         <pre class="cmd"><code class="language-bash">bomi init --name "my-board" --description "What this board does"</code></pre>
+        <p class="mt-3">
+          Already have a KiCad schematic whose symbols carry LCSC numbers? Preview the import, then run it to fill the BOM.
+          Run it again after schematic changes; it updates only what changed, stores the KiCad value with each entry, and keeps your notes.
+        </p>
+        <pre class="cmd"><code class="language-bash">bomi import kicad my-board.kicad_sch --dry-run
+bomi import kicad my-board.kicad_sch</code></pre>
       </div>
     </div>
 
@@ -162,12 +184,12 @@ git init</code></pre>
         <h3>Search</h3>
         <div class="prompt-list">
           <div class="prompt-item" onclick="this.classList.toggle('open')">
-            <span class="prompt-item-label">Find a 3.3V buck converter, under 3×3mm, basic parts only</span>
-            <code class="language-bash prompt-cmd">bomi search "3.3V buck converter" --basic-only --attr "Output Voltage:3.3V"</code>
+            <span class="prompt-item-label">Find a fixed 3.3V buck converter in a SOT-23 package</span>
+            <code class="language-bash prompt-cmd">bomi search "3.3V buck" --package SOT-23 --attr "Output Voltage = 3.3"</code>
           </div>
           <div class="prompt-item" onclick="this.classList.toggle('open')">
             <span class="prompt-item-label">Find 100nF X7R capacitors, 0402, 10V minimum</span>
-            <code class="language-bash prompt-cmd">bomi search "100nF capacitor 0402" --attr "Voltage Rated:10V" --attr "Temperature Coefficient:X7R"</code>
+            <code class="language-bash prompt-cmd">bomi search "100nF capacitor 0402" --attr "Voltage Rating >= 10" --attr "Temperature Coefficient = X7R"</code>
           </div>
         </div>
       </div>
@@ -208,6 +230,10 @@ bomi select C167888 --ref L1 --notes "FNR4030S470MT, same 4030 footprint, 147k s
             <code class="language-bash prompt-cmd">bomi list --check</code>
           </div>
           <div class="prompt-item" onclick="this.classList.toggle('open')">
+            <span class="prompt-item-label">How old is the stock data, and how many Extended parts are there?</span>
+            <code class="language-bash prompt-cmd">bomi status</code>
+          </div>
+          <div class="prompt-item" onclick="this.classList.toggle('open')">
             <span class="prompt-item-label">Export the BOM as CSV for the order sheet</span>
             <code class="language-bash prompt-cmd">bomi list --format csv</code>
           </div>
@@ -236,7 +262,7 @@ bomi select C167888 --ref L1 --notes "FNR4030S470MT, same 4030 footprint, 147k s
     </div>
     <div class="card">
       <h3>Check stock before every order</h3>
-      <p>Prices and availability change daily on JLCPCB. Run <code>list --check</code> before finalising any production run to catch anything that's gone out of stock or changed in price since you last looked.</p>
+      <p>Prices and availability change daily on JLCPCB, and bomi shows them as cached; <code>status</code> says when the part data was fetched. Run <code>list --check</code> before finalising any production run to catch anything that's gone out of stock, changed in price, or is no longer listed since you last looked.</p>
     </div>
     <div class="card">
       <h3>Commit the BOM after each session</h3>
@@ -245,6 +271,17 @@ bomi select C167888 --ref L1 --notes "FNR4030S470MT, same 4030 footprint, 147k s
     <div class="card">
       <h3>Verify pins and parameters before routing</h3>
       <p>Use <code>analyze</code> to check pin assignments, logic levels, and application circuit values before committing a footprint. Ask the agent specific questions: enable pin threshold, sense resistor formula, max switching frequency.</p>
+    </div>
+    <div class="card card-wide">
+      <h3>Designing in KiCad? Try pcb-kit</h3>
+      <p>
+        <a href="https://github.com/somebox/pcb-kit" target="_blank" rel="noopener">pcb-kit</a> is a KiCad workflow kit (agent skills and scripts,
+        from schematic to fab) that uses bomi for the BOM step. <code>pcbkit new</code> runs <code>bomi init</code> in the board folder,
+        <code>boards/&lt;board&gt;/</code>, and its bom-cost skill keeps the BOM in step with the schematic:
+        <code>bomi import kicad &lt;board&gt;.kicad_sch --replace</code>, then <code>list --check</code>, <code>info</code>,
+        <code>compare</code>, <code>status</code> and <code>datasheet --summary</code>. A board initialized with
+        <code>bomi init --datasheet-dir ../../docs/datasheets</code> writes its datasheets to the repository's <code>docs/datasheets/</code> without <code>-o</code>.
+      </p>
     </div>
   </div>
 </section>
@@ -257,7 +294,9 @@ bomi select C167888 --ref L1 --notes "FNR4030S470MT, same 4030 footprint, 147k s
     <a href="vibe.html">Getting Started</a>
     <a href="guide.html">Agent Guide</a>
     <a href="examples.html">Examples</a>
+    <a href="presentation/">Demo deck</a>
     <a href="https://github.com/somebox/bomi" target="_blank">GitHub ↗</a>
+    <a href="https://github.com/somebox/pcb-kit" target="_blank" rel="noopener">pcb-kit ↗</a>
   </div>
   <div>bomi v__BUILD_VERSION__ &nbsp;·&nbsp; <a href="https://swiss.social/@somebox" target="_blank">Jeremy Seitz</a> &nbsp;·&nbsp; MIT license &nbsp;·&nbsp; built __BUILD_DATE__</div>
 </footer>

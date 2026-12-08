@@ -1,6 +1,8 @@
 """Click CLI commands."""
 
+import os
 import sys
+from importlib.metadata import PackageNotFoundError, version as _pkg_version
 from pathlib import Path
 
 import click
@@ -11,6 +13,7 @@ from .categories import resolve_category_for_search, validate_category_for_query
 from .filters import apply_post_fetch_filters
 from .config import find_project_dir, get_config, get_db_path
 from .db import Database
+from .models import Part
 from .normalize import get_search_metadata, normalize_search_response
 from .output import (
     format_bom_csv,
@@ -33,6 +36,58 @@ def get_db() -> Database:
     return Database(get_db_path())
 
 
+def bomi_version() -> str:
+    try:
+        return _pkg_version("bomi")
+    except PackageNotFoundError:
+        return "unknown"
+
+
+def _lcsc(code: str) -> str:
+    """Canonical LCSC code: upper case with the C prefix ("8287" -> "C8287")."""
+    code = code.strip().upper()
+    return code if code.startswith("C") else f"C{code}"
+
+
+def _lookup_part(client: JLCPCBClient, code: str) -> Part | None:
+    """Search JLCPCB for one exact LCSC code; None if the search doesn't return it.
+
+    Raises requests.RequestException on network errors and KeyError/TypeError/
+    ValueError on a malformed response.
+    """
+    parts = normalize_search_response(client.search(code, page_size=5))
+    return next((p for p in parts if p.lcsc_code == code), None)
+
+
+def _cached_or_fetch(db: Database, codes: list[str]) -> tuple[dict[str, Part], list[str]]:
+    """Parts for ``codes`` from the cache, fetching (and caching) any not cached yet.
+
+    Returns the parts found by code, and the codes JLCPCB didn't return or that
+    could not be fetched (each reported on stderr).
+    """
+    found: dict[str, Part] = {}
+    missing: list[str] = []
+    client = None
+    for code in codes:
+        part = db.get_part(code)
+        if part is None:
+            client = client or JLCPCBClient()
+            click.echo(f"Fetching {code}...", err=True)
+            try:
+                part = _lookup_part(client, code)
+            except (requests.RequestException, KeyError, TypeError, ValueError) as e:
+                click.echo(f"  {code}: fetch failed ({e})", err=True)
+                missing.append(code)
+                continue
+            if part is None:
+                click.echo(f"  {code}: not found on JLCPCB", err=True)
+                missing.append(code)
+                continue
+            db.upsert_part(part)
+        found[code] = part
+    return found, missing
+
+
 # Common options
 _format_option = click.option(
     "--format", "fmt", type=click.Choice(["table", "json", "csv", "markdown"]),
@@ -45,6 +100,7 @@ _attr_option = click.option(
 
 
 @click.group()
+@click.version_option(version=bomi_version(), prog_name="bomi")
 @click.option("--project", "project_path", default=None,
               help="Path to project directory (overrides auto-detection)")
 @click.pass_context
@@ -54,12 +110,23 @@ def cli(ctx, project_path):
     ctx.obj["project_path"] = project_path
 
 
-def _require_project(ctx) -> "Project":
-    """Load project from context, or error if not found."""
+def _require_project(ctx, near: Path | None = None) -> "Project":
+    """Load project from context, or error if not found.
+
+    ``near``: when --project, BOMI_PROJECT and the current directory find no
+    project, look upwards from this path too (e.g. the file being imported).
+    """
     from .project import load_project
 
     project_path = ctx.obj.get("project_path")
     project_dir = find_project_dir(override=project_path)
+    if not project_dir and near is not None and not project_path and not os.environ.get("BOMI_PROJECT"):
+        start = near.resolve()
+        start = start if start.is_dir() else start.parent
+        project_dir = next(
+            (d for d in [start, *start.parents] if (d / ".bomi" / "project.yaml").exists()),
+            None,
+        )
     if not project_dir:
         click.echo("No project found. Run 'bomi init' or use --project.", err=True)
         sys.exit(1)
@@ -267,9 +334,13 @@ def query(keyword, category, package, min_stock, basic_only, preferred_only,
 @_format_option
 @click.pass_context
 def info(ctx, part_ref, fmt):
-    """Show full detail of a cached part by designator or LCSC code."""
-    from .project import load_project
-    from .refs import normalize_ref
+    """Show full detail of a part by designator or LCSC code.
+
+    A designator is looked up in the current project, including inside ranges
+    (U604 finds the entry U603-U606); anything else is an LCSC code. A part not
+    in the local cache yet is fetched from JLCPCB first.
+    """
+    from .project import find_selection, load_project
 
     with get_db() as db:
         code = None
@@ -279,48 +350,33 @@ def info(ctx, part_ref, fmt):
         project_dir = find_project_dir(override=project_path)
         if project_dir:
             try:
-                canonical_ref = normalize_ref(part_ref)
-                project = load_project(project_dir)
-                selection = next((s for s in project.selections if s.ref == canonical_ref), None)
-                if selection:
-                    if not selection.lcsc:
-                        click.echo(f"Reference {canonical_ref} has no selected LCSC part yet.", err=True)
-                        sys.exit(1)
-                    code = selection.lcsc
+                selection = find_selection(load_project(project_dir), part_ref)
             except ValueError:
-                # Not a valid designator; treat as an LCSC code below.
-                pass
+                selection = None  # not a designator; treat as an LCSC code below
+            if selection:
+                if not selection.lcsc:
+                    click.echo(f"Reference {selection.ref} has no selected LCSC part yet.", err=True)
+                    sys.exit(1)
+                code = selection.lcsc
 
-        if code is None:
-            code = part_ref.upper()
-            if not code.startswith("C"):
-                code = f"C{code}"
-
-        part = db.get_part(code)
-        if not part:
-            click.echo(f"Part {code} not found in local database. Run 'bomi fetch {code}' first.", err=True)
+        code = code or _lcsc(part_ref)
+        found, _ = _cached_or_fetch(db, [code])
+        if code not in found:
+            click.echo(f"Part {code} not found.", err=True)
             sys.exit(1)
 
-        click.echo(format_part_detail(part, fmt))
+        click.echo(format_part_detail(found[code], fmt))
 
 
 @cli.command()
 @click.argument("lcsc_codes", nargs=-1, required=True)
 @_format_option
 def compare(lcsc_codes, fmt):
-    """Compare parts side-by-side."""
+    """Compare parts side-by-side (fetching any not cached yet)."""
+    codes = list(dict.fromkeys(_lcsc(c) for c in lcsc_codes))
     with get_db() as db:
-        parts = []
-        for code in lcsc_codes:
-            code = code.upper()
-            if not code.startswith("C"):
-                code = f"C{code}"
-            part = db.get_part(code)
-            if part:
-                parts.append(part)
-            else:
-                click.echo(f"Part {code} not found in local database.", err=True)
-
+        found, _ = _cached_or_fetch(db, codes)
+        parts = [found[c] for c in codes if c in found]
         if not parts:
             click.echo("No parts found to compare.", err=True)
             sys.exit(1)
@@ -351,14 +407,12 @@ def analyze(lcsc_code, prompt, model, pdf_engine, fmt):
     from .analysis import analyze_part
 
     with get_db() as db:
-        code = lcsc_code.upper()
-        if not code.startswith("C"):
-            code = f"C{code}"
-
-        part = db.get_part(code)
-        if not part:
-            click.echo(f"Part {code} not found. Run 'bomi fetch {code}' first.", err=True)
+        code = _lcsc(lcsc_code)
+        found, _ = _cached_or_fetch(db, [code])
+        if code not in found:
+            click.echo(f"Part {code} not found.", err=True)
             sys.exit(1)
+        part = found[code]
 
         try:
             result = analyze_part(db, part, prompt=prompt, model=model, pdf_engine=pdf_engine)
@@ -390,7 +444,8 @@ def analyze(lcsc_code, prompt, model, pdf_engine, fmt):
 @click.argument("lcsc_codes", nargs=-1, required=False)
 @click.option("--all", "fetch_all", is_flag=True, help="Process datasheets for all selected LCSC parts from the current project")
 @click.option("--output", "-o", default=None,
-              help="Output directory (default: docs/datasheets in project, else current dir)",
+              help="Output directory (default: the project's datasheet_dir, else "
+                   "docs/datasheets in the project, else the current directory)",
               type=click.Path())
 @click.option("--force", is_flag=True, help="Re-download PDF even if a local copy exists")
 @click.option("--pdf", "dl_pdf", is_flag=True, help="Download datasheet PDF")
@@ -404,16 +459,20 @@ def analyze(lcsc_code, prompt, model, pdf_engine, fmt):
 def datasheet(ctx, lcsc_codes, fetch_all, output, force, dl_pdf, dl_summary, prompt, model, pdf_engine):
     """Download datasheets as PDF and/or generate markdown summaries.
 
-    Pipeline: download PDF → (optional) save to disk → send to LLM via
-    OpenRouter file API → save markdown summary.
-
-    When --summary is used, the PDF is always downloaded first (required
-    for analysis). If --pdf is also set, the same download is saved to disk.
+    Pipeline: download PDF → save it to disk → (with --summary) send it to an
+    LLM via OpenRouter → save a markdown summary next to it. With neither
+    --pdf nor --summary, only the PDF is downloaded. A PDF already in the
+    output directory is reused unless --force is given.
 
     Large PDFs (>1.5MB) are automatically split into chunks and analyzed
     in parts, then synthesized into a single summary.
 
-    The part must be in the local cache (bomi fetch); no project is needed.
+    No project is needed; parts not in the local cache yet are fetched first.
+    The output directory is -o, else the project's datasheet_dir (set with
+    bomi init --datasheet-dir), else the datasheet_output_dir config, else
+    docs/datasheets in the project, else the current directory. The command
+    exits with status 1 if any part could not be processed.
+
     For LCSC datasheet URLs the PDF is tried at these addresses, in order:
 
     \b
@@ -458,9 +517,14 @@ def datasheet(ctx, lcsc_codes, fetch_all, output, force, dl_pdf, dl_summary, pro
         dl_pdf = True  # default to PDF download if neither specified
 
     if output is None:
+        from .project import load_project
+
         project_dir = find_project_dir(override=ctx.obj.get("project_path") if ctx.obj else None)
+        project_datasheets = load_project(project_dir).datasheet_path() if project_dir else None
         configured_output = get_config("datasheet_output_dir")
-        if configured_output:
+        if project_datasheets:
+            output = str(project_datasheets)
+        elif configured_output:
             configured_path = Path(configured_output).expanduser()
             if configured_path.is_absolute():
                 output = str(configured_path)
@@ -476,22 +540,23 @@ def datasheet(ctx, lcsc_codes, fetch_all, output, force, dl_pdf, dl_summary, pro
     output_dir = Path(output)
     output_dir.mkdir(parents=True, exist_ok=True)
 
+    failed: list[str] = []
     with get_db() as db:
         for idx, lcsc_code in enumerate(lcsc_codes, start=1):
-            code = lcsc_code.upper()
-            if not code.startswith("C"):
-                code = f"C{code}"
+            code = _lcsc(lcsc_code)
 
             if batch_mode:
                 click.echo(f"[{idx}/{total}] {code}", err=True)
 
-            part = db.get_part(code)
+            found, _ = _cached_or_fetch(db, [code])
+            part = found.get(code)
             if not part:
-                click.echo(f"Part {code} not found. Run 'bomi fetch {code}' first.", err=True)
+                failed.append(code)
                 continue
 
             if not part.datasheet_url:
                 click.echo(f"{code}: No datasheet URL available.", err=True)
+                failed.append(code)
                 continue
 
             safe_name = part.mfr_part.replace("/", "_").replace(" ", "_")
@@ -518,14 +583,14 @@ def datasheet(ctx, lcsc_codes, fetch_all, output, force, dl_pdf, dl_summary, pro
                 pdf_data = download_pdf(part.datasheet_url)
                 if pdf_data:
                     click.echo(f" {len(pdf_data) // 1024}KB")
-                    # Always save when downloading (needed alongside summary)
-                    if dl_pdf or dl_summary:
-                        pdf_path.write_bytes(pdf_data)
+                    # Kept with --summary too: the summary is made from it, and
+                    # a later run reuses it instead of downloading again.
+                    pdf_path.write_bytes(pdf_data)
                 else:
-                    click.echo(f" not directly downloadable", err=True)
+                    click.echo(" not directly downloadable", err=True)
                     click.echo(f"  Download manually: {part.datasheet_url}", err=True)
-                    if dl_summary:
-                        click.echo(f"  Place PDF at: {pdf_path}", err=True)
+                    click.echo(f"  Place PDF at: {pdf_path}", err=True)
+                    failed.append(code)
                     continue
             elif dl_pdf:
                 click.echo(f"{code}: Using existing {pdf_path} ({len(pdf_data) // 1024}KB)")
@@ -548,10 +613,12 @@ def datasheet(ctx, lcsc_codes, fetch_all, output, force, dl_pdf, dl_summary, pro
                     )
                 except Exception as e:
                     click.echo(f" FAILED: {e}", err=True)
+                    failed.append(code)
                     continue
 
                 if "error" in result:
                     click.echo(f" FAILED: {result['error']}", err=True)
+                    failed.append(code)
                     continue
 
                 chunks = result.get("chunks", 1)
@@ -569,6 +636,10 @@ def datasheet(ctx, lcsc_codes, fetch_all, output, force, dl_pdf, dl_summary, pro
                 cost = result.get("cost_usd")
                 cost_str = f"${cost:.4f}" if cost is not None else "cost unknown"
                 click.echo(f" {md_path} ({cost_str}{chunk_info})")
+
+    if failed:
+        click.echo(f"Failed: {len(failed)} of {total} ({', '.join(failed)})", err=True)
+        sys.exit(1)
 
 
 @cli.group()
@@ -627,7 +698,7 @@ def about():
     """Show information about bomi."""
     click.echo(_LOGO_ASCII)
     click.echo()
-    click.echo("  bomi — CLI for agent-assisted circuit design")
+    click.echo(f"  bomi {bomi_version()} — CLI for agent-assisted circuit design")
     click.echo()
     click.echo("  Built by Jeremy Seitz. Hardware hacker, software generalist,")
     click.echo("  living in Switzerland. More at https://swiss.social/@somebox")
@@ -743,11 +814,20 @@ def categories(query):
 
 
 @cli.command()
-@click.option("--name", prompt="Project name", help="Project name")
+@click.option("--name", default=None,
+              help="Project name (default: the directory's name; asked for in a terminal)")
 @click.option("--description", "desc", default="", help="Project description")
+@click.option("--datasheet-dir", default="",
+              help="Where `bomi datasheet` writes for this project, relative to it "
+                   "(default: docs/datasheets), e.g. ../../docs/datasheets")
 @click.pass_context
-def init(ctx, name, desc):
-    """Initialize a new project in the current directory."""
+def init(ctx, name, desc, datasheet_dir):
+    """Initialize a new project in the current directory.
+
+    Writes .bomi/project.yaml and adds a rule for the datasheet PDFs to the
+    .gitignore at the root of the git repository (or of the project when it
+    isn't in one).
+    """
     from .project import init_project
 
     directory = Path.cwd()
@@ -756,7 +836,12 @@ def init(ctx, name, desc):
         click.echo(f"Project already exists at {project_yaml}", err=True)
         sys.exit(1)
 
-    project = init_project(directory, name=name, description=desc)
+    if name is None:
+        name = directory.name
+        if sys.stdin.isatty():
+            name = click.prompt("Project name", default=name)
+
+    init_project(directory, name=name, description=desc, datasheet_dir=datasheet_dir)
     click.echo(f"Created {project_yaml}")
 
 
@@ -771,33 +856,15 @@ def select(ctx, lcsc_code, ref, qty, notes):
     from .project import add_selection
 
     project = _require_project(ctx)
-
-    code = lcsc_code.upper()
-    if not code.startswith("C"):
-        code = f"C{code}"
+    code = _lcsc(lcsc_code)
 
     # Ensure part is cached
     with get_db() as db:
-        part = db.get_part(code)
+        found, _ = _cached_or_fetch(db, [code])
+        part = found.get(code)
         if not part:
-            click.echo(f"Fetching {code}...", err=True)
-            client = JLCPCBClient()
-            try:
-                response = client.search(code, page_size=5)
-                parts = normalize_search_response(response)
-            except requests.RequestException as e:
-                click.echo(f"Error: Failed to fetch {code}: {e}", err=True)
-                sys.exit(1)
-            except (KeyError, TypeError, ValueError) as e:
-                click.echo(f"Error: Invalid response while fetching {code}: {e}", err=True)
-                sys.exit(1)
-            match = next((p for p in parts if p.lcsc_code == code), None)
-            if match:
-                db.upsert_part(match)
-                part = match
-            else:
-                click.echo(f"Part {code} not found on JLCPCB.", err=True)
-                sys.exit(1)
+            click.echo(f"Error: Part {code} not found on JLCPCB.", err=True)
+            sys.exit(1)
 
     try:
         sel = add_selection(project, lcsc=code, ref=ref, quantity=qty, notes=notes)
@@ -840,41 +907,60 @@ def relabel(ctx, old_ref, new_ref):
         sys.exit(1)
 
 
+def _refresh_bom_parts(project) -> dict[str, str]:
+    """Re-fetch every LCSC code in the BOM once. Returns codes JLCPCB didn't return, with a warning."""
+    codes = list(dict.fromkeys(s.lcsc for s in project.selections if s.lcsc))
+    if not codes:
+        return {}
+    click.echo(f"Refreshing {len(codes)} part(s) from JLCPCB...", err=True)
+    client = JLCPCBClient()
+    unconfirmed: dict[str, str] = {}
+    with get_db() as db:
+        for code in codes:
+            try:
+                match = _lookup_part(client, code)
+            except requests.RequestException as e:
+                click.echo(f"Error: BOM refresh failed for {code}: {e}", err=True)
+                sys.exit(1)
+            except (KeyError, TypeError, ValueError) as e:
+                click.echo(f"Error: Invalid API data while refreshing {code}: {e}", err=True)
+                sys.exit(1)
+            if match:
+                db.upsert_part(match)
+                continue
+            cached = db.get_part(code)
+            when = cached.fetched_at.strftime("%Y-%m-%d") if cached and cached.fetched_at else None
+            unconfirmed[code] = (
+                "JLCPCB search no longer returns this part (delisted or out of stock?)"
+                + (f"; stock and price are from {when}" if when else "")
+            )
+    return unconfirmed
+
+
 def _display_project_bom(ctx, check, fmt, command_name):
     """Display the project BOM for list/bom commands."""
     from .project import resolve_bom
 
     project = _require_project(ctx)
 
+    unconfirmed: dict[str, str] = {}
     if check:
-        # Refresh all BOM parts from API
-        client = JLCPCBClient()
-        with get_db() as db:
-            for sel in project.selections:
-                if sel.lcsc:
-                    try:
-                        response = client.search(sel.lcsc, page_size=5)
-                        parts = normalize_search_response(response)
-                    except requests.RequestException as e:
-                        click.echo(f"Error: BOM refresh failed for {sel.lcsc}: {e}", err=True)
-                        sys.exit(1)
-                    except (KeyError, TypeError, ValueError) as e:
-                        click.echo(f"Error: Invalid API data while refreshing {sel.lcsc}: {e}", err=True)
-                        sys.exit(1)
-                    match = next((p for p in parts if p.lcsc_code == sel.lcsc), None)
-                    if match:
-                        db.upsert_part(match)
+        unconfirmed = _refresh_bom_parts(project)
 
-    bom_entries = resolve_bom(project)
+    bom_entries = resolve_bom(project, unconfirmed=unconfirmed)
 
     if fmt == "json":
         click.echo(format_bom_json(bom_entries, command_name))
 
-    elif fmt == "csv":
-        click.echo(format_bom_csv(bom_entries))
-
-    elif fmt == "markdown":
-        click.echo(format_bom_markdown(project, bom_entries))
+    elif fmt in ("csv", "markdown"):
+        if fmt == "csv":
+            click.echo(format_bom_csv(bom_entries))
+        else:
+            click.echo(format_bom_markdown(project, bom_entries))
+        # Neither format has a place for warnings: show them on stderr, as the table does.
+        for entry in bom_entries:
+            for w in entry["warnings"]:
+                click.echo(f"  ⚠ {entry['ref']}: {w}", err=True)
 
     else:
         table_text, warn_pairs = format_bom_table(bom_entries)
@@ -902,35 +988,76 @@ def bom(ctx, check, fmt):
 
 
 @cli.command()
+@click.option("--format", "fmt", type=click.Choice(["table", "json"]), default="table",
+              help="Output format")
 @click.pass_context
-def status(ctx):
-    """Show project overview and warnings."""
-    from .project import resolve_bom
+def status(ctx, fmt):
+    """Show project overview and warnings.
+
+    The cost is the sum of each part's qty-1 price times its quantity on one
+    board. Part types count unique LCSC parts; stock and prices are as cached
+    (refresh them with bomi list --check).
+    """
+    from .project import low_stock_threshold, resolve_bom
 
     project = _require_project(ctx)
     bom_entries = resolve_bom(project)
 
-    click.echo(f"Project: {project.name}")
-    if project.description:
-        click.echo(f"  {project.description}")
-    click.echo(f"Selections: {len(project.selections)}")
-
-    # Cost estimate
     total_cost = 0.0
     warnings = []
+    types: dict[str, set[str]] = {"Basic": set(), "Preferred": set(), "Extended": set()}
+    fetched = []
     for entry in bom_entries:
         part = entry["part"]
         if part and part.prices:
             total_cost += part.prices[0].unit_price * entry["quantity"]
+        if part and part.jlc_type in types:
+            types[part.jlc_type].add(part.lcsc_code)
+        if part and part.fetched_at:
+            fetched.append(part.fetched_at)
         for w in entry["warnings"]:
-            warnings.append(f"{entry['ref']}: {w}")
+            warnings.append({"ref": entry["ref"], "warning": w})
 
-    click.echo(f"Est. cost:  ${total_cost:.4f} (qty 1 pricing)")
+    summary = {
+        "project": project.name,
+        "description": project.description,
+        "path": str(project.path),
+        "selections": len(project.selections),
+        "components": sum(e["quantity"] for e in bom_entries),
+        "unique_parts": len({e["lcsc"] for e in bom_entries if e["lcsc"]}),
+        "tbd": sum(1 for e in bom_entries if not e["lcsc"]),
+        "types": {k.lower(): len(v) for k, v in types.items()},
+        "est_cost_qty1": round(total_cost, 4),
+        "low_stock_threshold": low_stock_threshold(),
+        "oldest_fetch": min(fetched).isoformat() if fetched else None,
+        "newest_fetch": max(fetched).isoformat() if fetched else None,
+        "warnings": warnings,
+    }
+
+    if fmt == "json":
+        click.echo(format_envelope("ok", "status", [summary]))
+        return
+
+    click.echo(f"Project: {project.name}")
+    if project.description:
+        click.echo(f"  {project.description}")
+    tbd = f", {summary['tbd']} TBD" if summary["tbd"] else ""
+    click.echo(f"Selections: {summary['selections']} ({summary['components']} components, "
+               f"{summary['unique_parts']} unique parts{tbd})")
+    t = summary["types"]
+    click.echo(f"Part types: {t['basic']} Basic, {t['preferred']} Preferred, {t['extended']} Extended")
+    click.echo(f"Est. cost:  ${total_cost:.4f} (qty 1 pricing, one board)")
+    if fetched:
+        oldest, newest = min(fetched), max(fetched)
+        span = oldest.strftime("%Y-%m-%d")
+        if newest.date() != oldest.date():
+            span += f" to {newest.strftime('%Y-%m-%d')}"
+        click.echo(f"Part data:  fetched {span} (refresh with bomi list --check)")
 
     if warnings:
         click.echo(f"Warnings:   {len(warnings)}")
         for w in warnings:
-            click.echo(f"  ⚠ {w}")
+            click.echo(f"  ⚠ {w['ref']}: {w['warning']}")
     else:
         click.echo("Warnings:   none")
 
@@ -991,12 +1118,18 @@ def import_kicad(ctx, source, lcsc_field, replace, include_missing, include_dnp,
     SOURCE is a root .kicad_sch or .kicad_pro (exported with kicad-cli), or a
     BOM .csv exported from KiCad. Components sharing an LCSC number become one
     entry per contiguous reference range (e.g. R211-R218), with the KiCad value
-    as notes. Re-running updates the BOM in place; use --dry-run to preview.
+    stored as the entry's value. Re-running updates the BOM in place: the part,
+    quantity and value follow KiCad, hand-written notes stay. Use --dry-run to
+    preview.
+
+    The project is found as usual (--project, BOMI_PROJECT, the current
+    directory and its parents); failing that, in SOURCE's folder and its
+    parents.
     """
     from .kicad import KicadImportError, read_kicad_bom
     from .project import apply_import, plan_import
 
-    project = _require_project(ctx)
+    project = _require_project(ctx, near=source)
     try:
         bom = read_kicad_bom(source, lcsc_field=lcsc_field, kicad_cli=kicad_cli,
                              include_missing=include_missing, include_dnp=include_dnp)
@@ -1029,6 +1162,8 @@ def import_kicad(ctx, source, lcsc_field, replace, include_missing, include_dnp,
         "skipped_dnp": bom.skipped_dnp,
         "invalid_refs": bom.invalid_refs,
         "not_found_on_jlcpcb": not_found,
+        "values_changed": [{"ref": r, "from": a, "to": b} for r, a, b in plan.values_changed],
+        "notes_to_check": [{"ref": s.ref, "notes": n, "value": s.value} for s, n in plan.notes_to_check],
     }
 
     if fmt == "json":
@@ -1039,11 +1174,20 @@ def import_kicad(ctx, source, lcsc_field, replace, include_missing, include_dnp,
     click.echo(f"Read {len(bom.components)} component(s) from {source.name} ({field_note})")
     click.echo(f"  Added:      {len(plan.added)}")
     for s in plan.added:
-        click.echo(f"    + {s.ref:<12} {s.lcsc or 'TBD':<10} x{s.quantity}  {s.notes}")
+        click.echo(f"    + {s.ref:<12} {s.lcsc or 'TBD':<10} x{s.quantity}  {s.value}")
     click.echo(f"  Updated:    {len(plan.updated)}")
     for b, a in plan.updated:
         click.echo(f"    ~ {b.ref:<12} {b.lcsc or 'TBD'} x{b.quantity} → {a.lcsc or 'TBD'} x{a.quantity}")
     click.echo(f"  Unchanged:  {len(plan.unchanged)}")
+    if plan.values_changed:
+        click.echo(f"  Values:     {len(plan.values_changed)} changed")
+        for ref, before, after in plan.values_changed:
+            click.echo(f"    ~ {ref:<12} {before} → {after}")
+    if plan.notes_to_check:
+        click.echo(f"  Check notes: {len(plan.notes_to_check)}  (written before bomi stored the KiCad "
+                   "value separately; they differ from it, so they may hold an old value)")
+        for s, notes in plan.notes_to_check:
+            click.echo(f"    ? {s.ref:<12} value {s.value!r}, notes {notes!r}")
     if plan.conflicts:
         click.echo(f"  Conflicts:  {len(plan.conflicts)}  (skipped; re-run with --replace to adopt KiCad's grouping)")
         for i, e in plan.conflicts:

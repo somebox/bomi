@@ -180,7 +180,8 @@ class TestImportPlan:
         apply_import(project, plan)
         saved = load_project(project.path)
         by_ref = {s.ref: s for s in saved.selections}
-        assert by_ref["R1-R3"].quantity == 3 and by_ref["R1-R3"].notes == "10k"
+        assert by_ref["R1-R3"].quantity == 3 and by_ref["R1-R3"].value == "10k"
+        assert by_ref["R1-R3"].notes == ""
 
     def test_reimport_is_idempotent(self, project, rows):
         apply_import(project, plan_import(project, rows))
@@ -198,6 +199,39 @@ class TestImportPlan:
         apply_import(project, plan)
         updated = {s.ref: s for s in load_project(project.path).selections}[ref]
         assert updated.lcsc == "C99999" and updated.notes == "hand-written note"
+
+    def test_changed_value_is_refreshed_and_reported(self, project, rows):
+        apply_import(project, plan_import(project, rows))
+        project = load_project(project.path)
+        project.selections[0].notes = "hand-written note"
+        ref = project.selections[0].ref
+        old = project.selections[0].value
+        changed = [type(r)(r.ref, r.lcsc, r.quantity, "NEW" if r.ref == ref else r.value) for r in rows]
+        plan = plan_import(project, changed)
+        assert plan.updated == [] and plan.values_changed == [(ref, old, "NEW")]
+        apply_import(project, plan)
+        sel = {s.ref: s for s in load_project(project.path).selections}[ref]
+        assert sel.value == "NEW" and sel.notes == "hand-written note"
+
+    def test_legacy_notes_move_to_value(self, project, rows):
+        from bomi.project import Selection, save_project
+        project.selections = [Selection(ref="R1-R3", lcsc="C25744", quantity=3, notes="10k")]
+        save_project(project)
+        plan = plan_import(load_project(project.path), rows)
+        assert plan.notes_to_check == [] and plan.values_changed == []
+        apply_import(project, plan)
+        sel = {s.ref: s for s in load_project(project.path).selections}["R1-R3"]
+        assert (sel.value, sel.notes) == ("10k", "")
+
+    def test_legacy_notes_that_differ_are_kept_and_reported(self, project, rows):
+        from bomi.project import Selection, save_project
+        project.selections = [Selection(ref="R1-R3", lcsc="C25105", quantity=3, notes="33")]
+        save_project(project)
+        plan = plan_import(load_project(project.path), rows)
+        assert [(s.ref, n) for s, n in plan.notes_to_check] == [("R1-R3", "33")]
+        apply_import(project, plan)
+        sel = {s.ref: s for s in load_project(project.path).selections}["R1-R3"]
+        assert (sel.lcsc, sel.value, sel.notes) == ("C25744", "10k", "33")
 
     def test_partial_overlap_is_a_conflict(self, project, rows):
         from bomi.project import add_selection
