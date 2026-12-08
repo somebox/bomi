@@ -14,7 +14,7 @@ This file documents the HTTP surfaces and external services used by the current 
 
 ## JLCPCB Search API
 
-This is the main live catalog endpoint used by `search`, and it is also the lookup path behind `fetch`, `select`, and `bom --check`.
+This is the main live catalog endpoint used by `search`, and it is also the lookup path behind `fetch`, `select`, `list --check`, `import kicad`, and the fetch that `info`, `compare`, `analyze` and `datasheet` do for parts not cached yet.
 
 ### Endpoint
 
@@ -129,15 +129,15 @@ Category names from this page correspond to the `componentType` API filter and t
 | `cli.py` | Click entrypoint; orchestrates all commands. |
 | `api.py` | `JLCPCBClient` — HTTP requests to the JLCPCB search API. |
 | `normalize.py` | Converts raw API response objects into `Part` model instances. |
-| `models.py` | Dataclasses: `Part`, `PriceBreak`, `Attribute`, `Selection`. |
+| `models.py` | Dataclasses: `Part` (with the `jlc_type` property: Basic/Preferred/Extended), `PriceTier`, `Attribute`, `Analysis`. |
 | `db.py` | SQLite access; `Database` implements `__enter__` / `__exit__` for `with Database(path) as db`. |
-| `search.py` | Search orchestration: calls API client, normalizes, applies filters, stores results. |
+| `search.py` | Local cache queries for `query`: parses `--attr` expressions and runs `Database.query_parts`. (Live search is in `cli.py`: API client, normalize, store, then `apply_post_fetch_filters`.) |
 | `categories.py` | Category validation for `query`; substring resolution to exact API subcategory name for `search`. |
 | `filters.py` | Shared logic for package/stock/max-price/`--attr` between post-API filtering (`apply_post_fetch_filters`) and `Database.query_parts` (via `append_attr_filter_sql`). |
 | `scrape.py` | Scrapes the JLCPCB category tree page and populates the `categories` and `sync_meta` tables. |
 | `analysis.py` | Datasheet analysis via OpenRouter: PDF upload, chunking, synthesis. |
 | `output.py` | Part formatters; BOM JSON/CSV/markdown/table for `list` / `bom`. |
-| `project.py` | Load, save, and mutate `.bomi/project.yaml` (selections, relabeling, import planning via `plan_import` / `apply_import`). |
+| `project.py` | `Project` and `Selection` dataclasses; load, save, and mutate `.bomi/project.yaml` (selections, designator lookup inside ranges via `find_selection`, relabeling, import planning via `plan_import` / `apply_import`, stock warnings in `resolve_bom`). |
 | `kicad.py` | KiCad BOM import: runs `kicad-cli sch export bom` (one row per component, LCSC field aliases), parses KiCad BOM CSVs, groups refs by LCSC code into ranges. |
 | `refs.py` | Reference designator parsing, expansion (`expand_refs`: `R1-R4` → individual refs) and compression (`compress_refs`: individual refs → ranges). |
 | `config.py` | Config loading from `config.yaml` and env var overrides; OS data directory resolution. |
@@ -155,6 +155,6 @@ The current implementation does not do these things:
 ## Practical Notes
 
 - The search API is the only live catalog source the CLI depends on today.
-- The local cache is the source of truth for `query`, `info`, `compare`, and project BOM enrichment.
+- The local cache is the source of truth for `query`, `info`, `compare`, and project BOM enrichment. `info`, `compare`, `analyze` and `datasheet` fetch a part first when it is not cached; nothing refreshes a cached part except `search`, `fetch` and `list --check`.
 - Datasheet analysis depends on both a cached part entry and a working datasheet URL.
 - Network failures are not handled consistently yet.

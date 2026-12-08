@@ -1,6 +1,6 @@
 # Usage Examples
 
-This file focuses on commands that are implemented in the current CLI. For a structured agent reference, see `docs/bomi-guide.md` or [somebox.github.io/bomi/examples.html](https://somebox.github.io/bomi/examples.html).
+This file focuses on commands that are implemented in the current CLI; the same examples are on [somebox.github.io/bomi/examples.html](https://somebox.github.io/bomi/examples.html). For a structured agent reference, see [`docs/bomi-guide.md`](bomi-guide.md) ([guide.html](https://somebox.github.io/bomi/guide.html)).
 
 ## Categories and Sync
 
@@ -46,7 +46,7 @@ bomi search "STM32" --pages 3 --limit 50
 ```bash
 # Numeric filters with SI prefixes
 bomi search "0402 resistor" --attr "Resistance >= 10k"
-bomi search "0402 capacitor" --attr "Voltage Rated >= 25"
+bomi search "100nF 0402" --attr "Voltage Rating >= 25"
 
 # AND multiple attribute filters together
 bomi search "MOSFET SOT-23" \
@@ -95,17 +95,37 @@ bomi list --format json
 ```json
 {
   "status": "ok",
-  "command": "bom",
+  "command": "list",
+  "count": 1,
   "data": [
     {
-      "ref": "R1",
+      "ref": "R1-R2",
       "lcsc": "C8287",
       "quantity": 2,
-      "warnings": []
+      "value": "10k",
+      "notes": "pull-ups",
+      "warnings": [],
+      "mfr_part": "RC0402FR-0710KL",
+      "manufacturer": "YAGEO",
+      "description": "10kΩ ±1% 1/16W 0402 Chip Resistor",
+      "package": "0402",
+      "type": "Basic",
+      "stock": 500000,
+      "price": 0.0037,
+      "prices": [{"qty_from": 1, "qty_to": 9, "unit_price": 0.0037}],
+      "fetched_at": "2026-12-08T10:12:44+00:00"
     }
   ]
 }
 ```
+
+### Project summary as JSON
+
+```bash
+bomi status --format json
+```
+
+Gives the project name, selection and component counts, unique parts by type (`basic`, `preferred`, `extended`), the qty-1 cost estimate for one board, the oldest and newest fetch dates, and the warnings.
 
 ## Local Cache Queries
 
@@ -145,22 +165,21 @@ bomi fetch --all --force
 ## Datasheets
 
 ```bash
-# Analyze one cached datasheet with OpenRouter
+# Analyze a part's datasheet with OpenRouter (the part is fetched first if not cached)
 # Default prompt covers: key specs, pin descriptions, application circuit values, design notes
-bomi fetch C8287
-bomi analyze C8287
+bomi analyze C347356
 
 # Pass --prompt only when you need something specific
-bomi analyze C8287 --prompt "What is the enable pin threshold voltage?"
+bomi analyze C347356 --prompt "What is the sense resistor formula for 350mA output?"
 
 # Use a specific model
-bomi analyze C8287 --model "anthropic/claude-sonnet-4.6"
+bomi analyze C347356 --model "anthropic/claude-sonnet-4.6"
 
 # Download PDF only
-bomi datasheet C8287 --pdf -o docs/datasheets/
+bomi datasheet C347356 --pdf -o docs/datasheets/
 
 # Download PDF and generate a markdown summary (useful as agent context)
-bomi datasheet C8287 --pdf --summary -o docs/datasheets/
+bomi datasheet C347356 --pdf --summary -o docs/datasheets/
 
 # Bulk datasheet refresh for all selected project parts
 bomi datasheet --all --pdf --summary --force -o docs/datasheets/
@@ -185,9 +204,11 @@ bomi fetch C1525
 bomi info C1525
 
 # Add BOM entries (select fetches automatically if not already cached)
-bomi select C1525 --ref C1 --qty 1 --notes "Bypass cap"
-bomi select C1525 --ref C2 --qty 1 --notes "Bypass cap"
+bomi select C1525 --ref C1-C2 --qty 2 --notes "Bypass caps"
 bomi select C347356 --ref U2 --qty 1 --notes "LED driver, constant current"
+
+# Look up a designator, also one inside a range
+bomi info C2
 ```
 
 ### BOM review
@@ -198,6 +219,7 @@ bomi list --check
 bomi list --format csv
 bomi list --format markdown
 bomi status
+bomi status --format json
 ```
 
 ### Work from outside the project directory
@@ -234,6 +256,9 @@ bomi import kicad hardware/board.kicad_pro --field "JLC_PN"
 # Make the BOM exactly match KiCad, and track parts that have no LCSC number yet
 bomi import kicad hardware/board.kicad_pro --replace --include-missing
 
+# From a repository root, for a board whose project is in boards/main/
+bomi import kicad boards/main/main.kicad_sch --replace
+
 # Machine-readable change report
 bomi import kicad hardware/board.kicad_pro --dry-run --format json
 ```
@@ -251,5 +276,12 @@ Read 440 component(s) from char-module.kicad_pro (LCSC field: LCSC)
   Unchanged:  0
   No LCSC:    P101-P102  (use --include-missing to track as TBD)
 Wrote .bomi/project.yaml
+```
+
+Each entry stores the KiCad value as `value`; re-importing refreshes it and keeps your notes. When a BOM written by bomi 1.0 (value in the notes) is first re-imported, notes that differ from the current KiCad value are listed for checking:
+
+```text
+  Check notes: 1  (written before bomi stored the KiCad value separately; they differ from it, so they may hold an old value)
+    ? R9-R20       value '100', notes '33'
 ```
 

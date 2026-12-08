@@ -2,7 +2,7 @@
 #
 # Copy this file to the global config location and fill in your values:
 #   macOS: ~/Library/Application Support/bomi/config.yaml
-#   Linux: ~/.local/share/bomi/config.yaml
+#   Linux: $XDG_DATA_HOME/bomi/config.yaml (default ~/.local/share/bomi/config.yaml)
 #
 # Environment variables override config file values.
 # Each key maps to BOMI_<KEY_UPPERCASE>, e.g.:
@@ -16,9 +16,17 @@ openrouter_api_key: sk-or-v1-...
 # Can be overridden per command with --model.
 # default_model: anthropic/claude-sonnet-4.6
 
-# Optional: default output directory for `bomi datasheet` when -o/--output is not set.
+# Optional: default output directory for `bomi datasheet` when -o/--output is not set
+# and the project has no datasheet_dir (set with `bomi init --datasheet-dir`).
 # Relative paths are resolved from the active project root when available, else current directory.
 # datasheet_output_dir: docs/datasheets
+
+# Optional: `bomi list` and `bomi status` warn about parts with less stock than this
+# (default 1000). They always warn when stock is below the quantity on the board.
+# low_stock_threshold: 5000
+
+# Optional: path to kicad-cli for `bomi import kicad` (default: PATH, then the standard install).
+# kicad_cli: /Applications/KiCad/KiCad.app/Contents/MacOS/kicad-cli
 
 # Optional: manual cost-per-token overrides for `bomi analyze`.
 #

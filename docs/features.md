@@ -33,12 +33,20 @@ Challenges: mapping columns reliably, handling duplicate refs, merge vs replace 
 
 ### Skills (agent packaging)
 
-[GitHub — kicad-happy](https://github.com/aklofas/kicad-happy) packages **Claude Code skills** around KiCad-centric workflows. A parallel for `bomi` might be:
+[GitHub — kicad-happy](https://github.com/aklofas/kicad-happy) packages **Claude Code skills** around KiCad-centric workflows. For `bomi` this now exists in [pcb-kit](https://github.com/somebox/pcb-kit): its `bom-cost` skill drives `bomi` for the BOM step of a KiCad project, and keeps the **CLI the contract**, so the skill stays a thin wrapper rather than a second source of truth.
 
-- Curated **skill / plugin** bundles: prompts, short docs, and command recipes aligned with `bomi`’s CLI.
-- Keeping the **CLI the contract** so skills stay thin wrappers rather than a second source of truth.
+### What pcb-kit projects still do by hand
 
-This fits the “agents drive the terminal” story without requiring `bomi` to ship inside a single vendor’s skill format only.
+A review of the pcb-kit projects (December 2026) found these gaps, roughly in order of payoff:
+
+- **Cost at a build quantity.** `list` and `status` total qty-1 prices for one board. Projects work out 10/50/100-board costs by hand; a `--boards N` option could multiply quantities, pick the right price tier and compare with stock, and could include JLC's attrition (the `lossNumber` the API returns, which bomi drops).
+- **Assembly fees.** `status` counts Extended parts, but doesn't estimate JLC's per-part loading fee for Standard or Economic PCBA.
+- **Second sources.** Projects keep alternates in a KiCad `LCSC_Alt` field. `import kicad` could read it into the `alternatives` list, which nothing fills today.
+- **Hand-fitted parts.** Parts marked "Exclude from BOM" in KiCad (or placed by hand) drop out of bomi; their stock and cost are tracked by hand.
+- **One order, several boards.** A repository with several boards merges their BOMs by hand for an order.
+- **Designators with letter suffixes** (`J1B`) are rejected by bomi's reference parser.
+- **Stock figures.** The search API's `stockCount` can differ from what JLC's part page shows; the API also returns `canPresaleNumber` and other fields bomi drops. Worth checking against the part pages before relying on it for orders.
+- **A BOM report** in the sections pcb-kit's `bom-cost` skill writes into `BOM.md` (scope, cost drivers, Extended parts, stock risks), instead of each project writing its own.
 
 ## Smaller or maintenance-adjacent ideas
 
